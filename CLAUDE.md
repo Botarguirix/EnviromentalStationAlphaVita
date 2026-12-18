@@ -1,0 +1,28 @@
+# Environmental Station Alpha → PS Vita
+
+Hablar en **español**. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cifras y riesgos: `docs/VIABILIDAD.md`. Traductor: `docs/TRADUCTOR.md`. Capa nativa: `docs/RUNTIME.md`.
+Conocimiento común de ports: `..\_VitaComun\conocimiento\00_INDICE.md`.
+
+## Separación entre proyectos
+- Este proyecto vive solo en `C:\Users\USUARIO\Proyectos\EnviromentalStationAlphaVita`. No modificar RivalsVita, Valdis, Momodora ni otros proyectos: de ellos solo se leen documentos.
+- Trabajo pesado en WSL, en `~/esa` (disco de WSL, rápido): copia del `.exe`, desensamblado, C traducido y objetos. **Nada de eso entra al repositorio** (deriva del juego).
+
+## Vita
+- Consola de este proyecto: **192.168.1.XX**, reservada el 17-12-2026 (`~/VITAS_RESERVADAS.txt` en WSL).
+- Agente: `~/wsl-agent-esa67.sh` (configuración `~/vita-agent-config-esa67`). Pendiente: emparejar (el usuario pulsa OK en la consola).
+- Las otras consolas (.41, .42, .48, .62) son de otros proyectos: no tocarlas.
+- Una sola sesión de agente a la vez: `pgrep -af vita_agent.py` y `system snapshot` (mirar `ip_address` y `foreground`) antes de nada.
+
+## Reglas del encargo
+- Solo la copia legal de Steam (App 350070, buildid 21659272). Nada del juego (ni el C traducido) en el repositorio ni en un VPK público.
+- Lo más fiel posible al original; 60 fps; RAM < 381 MiB (DMR), VRAM < 112 MiB, informadas en cada build; audio < 1 ms por frame.
+- Relojes 500/222 MHz: los sube el usuario (avisar de calor y desgaste). 4 núcleos con CapUnlocker.
+- Logs de rendimiento y error con `[CPU-bound]`/`[GPU-bound]`/`[VMEM-bound]`/`[RAM-bound]`/`[bandwidth-bound]` y la causa.
+- Nunca decir "funciona" sin haberlo visto en la Vita; lista ✅/🖥️/⬜ en el roadmap.
+- Pedir permiso antes de descargar (nombre, origen, tamaño). No tocar `ur0:tai/config.txt` sin permiso.
+- Ghidra está instalado en el PC si hace falta.
+
+## Base común (VitaComun)
+- Reglas y prompt de arranque: `../_VitaComun/PROMPT_INICIO.md`; conocimiento: `../_VitaComun/conocimiento/00_INDICE.md` (leer solo lo que aplique). Clon del repo VitaComun4Claude; lo nuevo que sirva a todos se propone allí.
+- Herramientas de este proyecto: Chowdren x86-64 → C: `herramientas/recomp_x64/` (aquí, en `tools/`), objdump en WSL, Ghidra si hace falta; VitaSDK + vitaGL; agente `~/wsl-agent-esa67.sh`. Lista general: `../_VitaComun/HERRAMIENTAS.md`.
+- Consolas: reservar con `../_VitaComun/herramientas/vita/vita_reserva.sh` y comprobar con `system snapshot` antes de usarla. IP y datos de consolas solo en `../_VitaComun/LOCAL_ESTE_PC.md` (no se publica).

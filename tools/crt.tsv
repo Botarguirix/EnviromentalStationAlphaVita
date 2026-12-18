@@ -1,0 +1,4 @@
+547ac0	CRT_fmod
+562d50	CRT_memset
+562530	CRT_memmove
+562c50	CRT_memcmp

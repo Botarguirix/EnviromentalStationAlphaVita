@@ -1,0 +1,29 @@
+#!/bin/bash
+# Despliegue en la Vita .67 con vita-agent (WSL). Uso: deploy.sh [--datos] [--no-launch]
+#  --datos: sube tambien la copia del usuario (exe, Assets.dat, Data/) a ux0:data/esa/ (una vez, ~51 MB)
+set -e
+VA=~/wsl-agent-esa67.sh
+G="/mnt/c/Program Files (x86)/Steam/steamapps/common/Environmental Station Alpha"
+VPK=${VPK:-~/esa/vita/esa_personal.vpk}   # build_vita.sh deja siempre aqui el VPK (tambien con PROF=1)
+OUT=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita/capturas/vita
+mkdir -p $OUT
+snap=$($VA system snapshot)
+echo "$snap" | grep -o '"ip_address":"[^"]*"\|"foreground":"[^"]*"' || true
+echo "$snap" | grep -q '192.168.1.XX' || { echo "ERROR: el agente no responde desde la .67"; exit 1; }
+pgrep -af vita_agent.py | grep -v $$ | grep -q serve && echo "aviso: hay otro cliente del agente en marcha"
+$VA fs mkdir --yes ux0:data/esa || true
+$VA fs mkdir --yes ux0:data/esa/save || true
+if [ "$1" = "--datos" ]; then
+  $VA fs upload --yes --overwrite "$G/Environmental Station Alpha.exe" "ux0:data/esa/Environmental Station Alpha.exe"
+  $VA fs upload --yes --overwrite "$G/Assets.dat" ux0:data/esa/Assets.dat
+  $VA fs mkdir --yes ux0:data/esa/Data || true
+  for f in "$G"/Data/*; do $VA fs upload --yes --overwrite "$f" "ux0:data/esa/Data/$(basename "$f")" >/dev/null; done
+  shift
+fi
+$VA fs upload --yes --overwrite $VPK ux0:data/esa_personal.vpk
+$VA app close ESAV00001 >/dev/null 2>&1 || true; sleep 2
+$VA app install --yes --timeout 300 ux0:data/esa_personal.vpk
+[ "$1" = "--no-launch" ] && exit 0
+$VA app launch ESAV00001
+for t in 20 40 60; do sleep 20; $VA screen capture --output $OUT/vita_${t}s.jpg; done
+echo DESPLEGADO

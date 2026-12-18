@@ -1,0 +1,5 @@
+43c560	hook:HOOK_luaD_throw
+84a00	hook:HOOK_start_decoder
+79d50	hook:HOOK_sound_load
+2b3680	hook:HOOK_trucos_frame
+6c690	hook:HOOK_colision
