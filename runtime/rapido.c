@@ -9,6 +9,7 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esa.h"
 #include "protos.h"
@@ -38,4 +39,117 @@ uint64_t HOOK_colision(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uin
     if (a[2] <= b[0] || a[3] <= b[1] || a[0] >= b[2] || a[1] >= b[3])
         return r8 & ~(uint64_t)0xff;
     return F_6c690_orig(rcx, rdx, r8, r9, sp);
+}
+
+/* rva 0x6d1d0: "A choca con B" de Chowdren (condición de colisión entre dos grupos de objetos seleccionados).
+ *   rcx = B: int n + [+8] arreglo de n ObjectList*;  rdx = A: [+8] arreglo de ObjectList* terminado en 0.
+ *   ObjectList: [+8] elementos de 16 bytes {FrameObject *obj; int32 siguiente} (el 0 es la cabeza de la selección),
+ *   [+0x10] tamaño. FrameObject: [+0x10] capa, [+0x18] banderas, [+0x28] forma de colisión (caja en forma+8).
+ *   Quita de la selección de A los que no chocan con nada, deja en B solo los que chocan y devuelve si hubo alguno.
+ *   Reescrita en C con el mismo orden de lecturas y escrituras que el original (A y B pueden ser la misma lista).
+ *   En la sala 22-8 era el 54 % del tiempo (unas 7300 pruebas de colisión por frame). */
+#define Q(a) ((uint32_t)L64(a))
+#define I(a) ((int32_t)L32(a))
+static uint32_t *g_bits; static int g_nbits;
+static uint64_t solapa_nativo(uint64_t rcx, uint64_t rdx, uint32_t sp);
+/* verificación (ux0:data/esa/verifica.txt): cada llamada se hace con el original y con la nativa sobre la misma
+   selección y se comparan el resultado y todos los enlaces "siguiente" de A y B. */
+#define VMAX 64
+#include <dirent.h>
+static int hay_ctl(const char *base) {   /* ux0:data/esa/<base>.txt o <base>_<sufijo>.txt (el agente no reescribe rutas usadas) */
+    DIR *d = opendir(ESA_DATA); if (!d) return 0;
+    struct dirent *e; size_t n = strlen(base); int r = 0;
+    while ((e = readdir(d))) if (!strncmp(e->d_name, base, n) && (e->d_name[n] == '.' || e->d_name[n] == '_')) r = 1;
+    closedir(d); return r;
+}
+static int v_on = -1; static unsigned v_n, v_mal;
+static int listas(uint32_t A, uint32_t B, uint32_t *ls) {
+    int n = 0;
+    for (int k = 0; k < I(B) && n < VMAX; k++) ls[n++] = Q(Q(B + 8) + 8 * k);
+    for (int k = 0; n < VMAX; k++) { uint32_t L = Q(Q(A + 8) + 8 * k); if (!L) break; ls[n++] = L; }
+    return n;
+}
+static void guarda(uint32_t *ls, int n, int32_t **dst) {
+    for (int i = 0; i < n; i++) {
+        int sz = I(ls[i] + 0x10); uint32_t it = Q(ls[i] + 8);
+        dst[i] = realloc(dst[i], (sz > 0 ? sz : 1) * 4);
+        for (int j = 0; j < sz; j++) dst[i][j] = I(it + 16 * j + 8);
+    }
+}
+static void pone(uint32_t *ls, int n, int32_t **src) {
+    for (int i = 0; i < n; i++) { int sz = I(ls[i] + 0x10); uint32_t it = Q(ls[i] + 8); for (int j = 0; j < sz; j++) S32(it + 16 * j + 8, src[i][j]); }
+}
+uint64_t HOOK_solapa(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp) {
+    if (v_on < 0) { v_on = hay_ctl("verifica"); if (v_on) esa_log("[verifica] solapa: original contra nativa en cada llamada\n"); }
+    if (!v_on) return solapa_nativo(rcx, rdx, sp);
+    static int32_t *antes[VMAX], *orig[VMAX], *nat[VMAX]; uint32_t ls[VMAX];
+    int n = listas((uint32_t)rdx, (uint32_t)rcx, ls);
+    guarda(ls, n, antes);
+    uint64_t ro = F_6d1d0_orig(rcx, rdx, r8, r9, sp) & 0xff;
+    guarda(ls, n, orig); pone(ls, n, antes);
+    uint64_t rn = solapa_nativo(rcx, rdx, sp) & 0xff;
+    guarda(ls, n, nat);
+    int mal = ro != rn;
+    for (int i = 0; i < n && !mal; i++) { int sz = I(ls[i] + 0x10); for (int j = 0; j < sz; j++) if (orig[i][j] != nat[i][j]) { mal = 1; break; } }
+    v_n++;
+    if (mal) { pone(ls, n, orig); if (v_mal++ < 20) esa_log("[verifica] solapa DISTINTA en la llamada %u: original %d, nativa %d\n", v_n, (int)ro, (int)rn); }
+    if (v_n % 10000 == 0) esa_log("[verifica] solapa: %u llamadas comparadas, %u distintas\n", v_n, v_mal);
+    return ro;
+}
+static uint64_t solapa_nativo(uint64_t rcx, uint64_t rdx, uint32_t sp) {
+    uint32_t B = (uint32_t)rcx, A = (uint32_t)rdx;
+    int nb = I(B); uint32_t bl = Q(B + 8);
+    if (nb <= 0) return 0;
+    int total = 0;
+    for (int k = 0; k < nb; k++) total += I(Q(bl + 8 * k) + 0x10) - 1;
+    if (total <= 0) return 0;
+    int nw = (total + 31) >> 5;
+    if (nw > g_nbits) { free(g_bits); g_bits = malloc(nw * 4); g_nbits = nw; }
+    memset(g_bits, 0, nw * 4);
+    uint32_t sp2 = ((sp - 0x300) & ~0xFu) - 8;      /* pila para la prueba traducida, como si la llamara el original */
+    uint32_t al = Q(A + 8); int alguno = 0;
+    for (int li = 0;; li++) {
+        uint32_t L = Q(al + 8 * li); if (!L) break;
+        uint32_t it = Q(L + 8);
+        int prev = 0, idx = I(it + 8);
+        while (idx) {
+            uint64_t objq = L64(it + 16 * idx); uint32_t obj = (uint32_t)objq; int next = I(it + 16 * idx + 8);
+            if (!L64(obj + 0x28)) { S32(it + 16 * prev + 8, next); idx = next; continue; }
+            int hay = 0, off = 0;
+            for (int k = 0; k < nb; k++) {
+                uint32_t BL = Q(bl + 8 * k), bit = Q(BL + 8);
+                int bprev = 0, bi = I(bit + 8);
+                while (bi) {
+                    uint32_t bo = Q(bit + 16 * bi); int bn = I(bit + 16 * bi + 8);
+                    uint32_t bcol = Q(bo + 0x28);
+                    if (!L64(bo + 0x28)) { S32(bit + 16 * bprev + 8, bn); bi = bn; continue; }
+                    if (objq != L64(bit + 16 * bi) &&
+                        !(L32(bo + 0x18) & 0x4080) && !(L32(obj + 0x18) & 0x4082) && L64(obj + 0x10) == L64(bo + 0x10)) {
+                        uint32_t acol = Q(obj + 0x28), pa = acol ? acol + 8 : 0;
+                        if (HOOK_colision(bcol + 8, pa, pa, 0, sp2) & 0xff) {
+                            alguno = hay = 1;
+                            uint32_t b = (uint32_t)(off + bi - 1); g_bits[b >> 5] |= 1u << (b & 31);
+                        }
+                    }
+                    bprev = bi; bi = bn;
+                }
+                off += I(BL + 0x10) - 1;
+            }
+            if (!hay) S32(it + 16 * prev + 8, next); else prev = idx;
+            idx = next;
+        }
+    }
+    if (!alguno) return 0;
+    int off = 0;
+    for (int k = 0; k < nb; k++) {
+        uint32_t BL = Q(bl + 8 * k), bit = Q(BL + 8);
+        int prev = 0, idx = I(bit + 8);
+        while (idx) {
+            int next = I(bit + 16 * idx + 8); uint32_t b = (uint32_t)(off + idx - 1);
+            if (!(g_bits[b >> 5] >> (b & 31) & 1)) S32(bit + 16 * prev + 8, next); else prev = idx;
+            idx = next;
+        }
+        off += I(BL + 0x10) - 1;
+    }
+    return 1;
 }
