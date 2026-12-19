@@ -11,6 +11,7 @@
 #define M(name) static uint64_t name(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp)
 #define THIS ((uint32_t)rcx)
 static int g_trace_d3d;
+int d3d_trazando(void) { return g_trace_d3d; }
 
 /* ------------------------------------------------------------ objetos */
 typedef struct obj { uint32_t guest; int kind; int refs; void *nat; } obj_t;
@@ -119,7 +120,14 @@ static int hay_traza(void) {
 M(dv_present) {
     UNUSED; DT("Present");
     if (traza_on < 0) traza_on = hay_traza();
-    if (traza_on) { traza_frame++; if (traza_frame == 5000) { g_trace_d3d = 1; esa_log("[d3d] --- traza de un frame ---\n"); } else if (traza_frame == 5001) g_trace_d3d = 0; }
+    if (traza_on) {
+        traza_frame++;
+        /* también un frame tras 2 s fuera del frame de partida (GAME OVER, menú): el gancho de trucos deja de contar */
+        extern volatile unsigned g_frames_juego; static unsigned ult, quietos, fuera_hecho;
+        if (g_frames_juego && g_frames_juego == ult) quietos++; else quietos = 0; ult = g_frames_juego;
+        if (g_trace_d3d) g_trace_d3d = 0;
+        else if (traza_frame == 5000 || (quietos == 120 && fuera_hecho++ < 2)) { g_trace_d3d = 1; esa_log("[d3d] --- traza de un frame (%s) ---\n", quietos >= 120 ? "fuera de la partida" : "frame 5000"); }
+    }
     r_present(); return 0;
 }
 static uint64_t g_backbuf;
@@ -172,7 +180,12 @@ M(dv_clear) {
     if (flags & 1) r_clear(color);
     return 0;
 }
-M(dv_settransform) { UNUSED; r_set_transform((uint32_t)rdx, (const float *)PTR(r8)); return 0; }
+M(dv_settransform) {
+    UNUSED; const float *m = PTR(r8);
+    DT("SetTransform %u: [%.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f]", (unsigned)rdx,
+       m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+    r_set_transform((uint32_t)rdx, m); return 0;
+}
 M(dv_setviewport) { UNUSED; uint32_t v = (uint32_t)rdx; r_set_viewport(L32(v), L32(v + 4), L32(v + 8), L32(v + 12)); return 0; }
 M(dv_setrs) { UNUSED; r_set_render_state((uint32_t)rdx, (uint32_t)r8); return 0; }
 M(dv_settexture) { UNUSED; r_set_texture((uint32_t)rdx, nat_of(r8)); return 0; }
@@ -180,7 +193,7 @@ M(dv_settss) { UNUSED; r_set_tss((uint32_t)rdx, (uint32_t)r8, (uint32_t)r9); ret
 M(dv_setss) { UNUSED; r_set_sampler((uint32_t)rdx, (uint32_t)r8, (uint32_t)r9); return 0; }
 M(dv_setscissor) { UNUSED; uint32_t p = (uint32_t)rdx; r_set_scissor(L32(p), L32(p + 4), L32(p + 8), L32(p + 12)); return 0; }
 M(dv_drawprimup) {
-    UNUSED; DT("DrawPrimitiveUP tipo %u n %u stride %u", (unsigned)rdx, (unsigned)r8, (unsigned)ARG(5));
+    UNUSED; if (g_trace_d3d) { const float *q = PTR(r9); DT("DrawPrimitiveUP tipo %u n %u stride %u; vertice 0: %.1f %.1f %.3f %.3f | %.1f %.1f %.3f %.3f", (unsigned)rdx, (unsigned)r8, (unsigned)ARG(5), q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]); }
     r_draw((uint32_t)rdx, (uint32_t)r8, PTR(r9), (uint32_t)ARG(5), NULL, 0, 0);
     return 0;
 }

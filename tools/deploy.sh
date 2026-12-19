@@ -20,9 +20,17 @@ if [ "$1" = "--datos" ]; then
   for f in "$G"/Data/*; do $VA fs upload --yes --overwrite "$f" "ux0:data/esa/Data/$(basename "$f")" >/dev/null; done
   shift
 fi
-$VA fs upload --yes --overwrite $VPK ux0:data/esa_personal.vpk
+# una subida interrumpida deja un estado en pc/transfers que bloquea las siguientes del mismo archivo: se borra y se reintenta
+sub=$($VA fs upload --yes --overwrite $VPK ux0:data/esa_personal.vpk 2>&1) || true
+if ! echo "$sub" | grep -q '"verified":true'; then
+  st=$(echo "$sub" | grep -o '/[^ ]*/pc/transfers/[0-9a-f]*\.json' | head -1)
+  [ -n "$st" ] && { echo "aviso: estado de subida a medias ($st): se borra"; rm -f "$st"; }
+  sleep 3; sub=$($VA fs upload --yes --overwrite $VPK ux0:data/esa_personal.vpk 2>&1) || true
+fi
+echo "$sub" | grep -q '"verified":true' || { echo "ERROR: no se pudo subir el VPK"; echo "$sub" | tail -2; exit 1; }
 $VA app close ESAV00001 >/dev/null 2>&1 || true; sleep 2
-$VA app install --yes --timeout 300 ux0:data/esa_personal.vpk
+inst=$($VA app install --yes --timeout 300 ux0:data/esa_personal.vpk 2>&1) || true; echo "$inst" | tail -1
+echo "$inst" | grep -q '"installed":true' || { echo "ERROR: la instalacion no se completo (se queda la version anterior)"; exit 1; }
 [ "$1" = "--no-launch" ] && exit 0
 $VA app launch ESAV00001
 for t in 20 40 60; do sleep 20; $VA screen capture --output $OUT/vita_${t}s.jpg; done

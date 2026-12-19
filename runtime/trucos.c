@@ -11,7 +11,7 @@
  *  warp.txt   "X Y"          salta a la sala X-Y tras 120 frames de juego.
  *  tour.txt   recorrido:     líneas "FRAMES n" (frames medidos por sala, 240 por defecto), "DESDE i" (empezar en la
  *                            sala i del listado, para seguir tras un cierre), "todas" (todas las Data/N-M.arr) o "X Y".
- *  dios.txt   (vacío)        modo dios: la vida (Contador [frame+0x3ab0]) no baja. Con warp o tour está siempre activo.
+ *  dios.txt   (vacío)        modo dios: la vida (Contador [frame+0x3ab0]) no baja. Con tour está siempre activo (con warp, no).
  *  vida.txt   (vacío) o "PON k v [frame]": registra cambios de enteros en alterables de 32 objetos y globales; PON
  *                            escribe el alterable k del jugador ([frame+0x2508]) en ese frame.
  *  Cada sala escribe "[recorrido] i/n sala X-Y: carga ms, fps, media ms, peor ms, frames perdidos (>25 ms)" en el registro.
@@ -24,7 +24,7 @@
 #include "protos.h"
 
 #define MAXS 400
-static int sx[MAXS], sy[MAXS], ns, cur, frames_sala = 240, desde, leido, activo;
+static int sx[MAXS], sy[MAXS], ns, cur, frames_sala = 240, desde, leido, activo, es_tour, sindios;
 static int estado, cuenta, n_meas, over;
 static uint64_t t_prev, t_warp, sum_us, peor_us, carga_us;
 enum { E_ESPERA, E_SALTA, E_CARGA, E_MIDE, E_FIN };
@@ -72,14 +72,17 @@ static void leer(void) {
             if (sscanf(l, "FRAMES %d", &a) == 1) frames_sala = a;
             else if (sscanf(l, "DESDE %d", &a) == 1) desde = a;
             else if (!strncmp(l, "todas", 5)) todas();
+            else if (!strncmp(l, "SINDIOS", 7)) sindios = 1;   /* recorrido sin modo dios (para provocar muertes) */
             else if (sscanf(l, "%d %d", &a, &b) == 2 && ns < MAXS) { sx[ns] = a; sy[ns] = b; ns++; }
         }
-        fclose(f); activo = ns > 0; cur = desde < ns ? desde : ns;
+        fclose(f); activo = ns > 0; es_tour = activo && !sindios; cur = desde < ns ? desde : ns;
         esa_log("[recorrido] %d salas, %d frames por sala, desde la %d\n", ns, frames_sala, cur);
     }
 }
 
+volatile unsigned g_frames_juego;   /* frames con el frame de partida activo (d3d9.c lo usa para trazar el GAME OVER) */
 uint64_t HOOK_trucos_frame(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp) {
+    g_frames_juego++;
     uint64_t r = F_2b3680_orig(rcx, rdx, r8, r9, sp);
     if (!leido) leer();
 #ifdef X64_PROF
@@ -157,7 +160,7 @@ uint64_t HOOK_trucos_frame(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9,
         static int d_on = -1, nl;
         if (d_on < 0) { FILE *f = abrir_ctl("dios"); d_on = f != NULL; if (f) fclose(f); if (d_on) esa_log("[dios] activo\n"); }
         uint32_t cv = (uint32_t)L64(fr + 0x3ab0);
-        if ((d_on || activo) && cv) {
+        if ((d_on || es_tour) && cv) {
             double v = L64d(cv + 0xc0); int32_t mx; memcpy(&mx, PTR(cv + 0xcc), 4);
             if (mx > 0 && v < mx) {
                 if (nl++ < 40) esa_log("[dios] vida %g/%d -> %d (sala %g-%g)\n", v, mx, mx, L64d(gv), L64d(gv + 8));

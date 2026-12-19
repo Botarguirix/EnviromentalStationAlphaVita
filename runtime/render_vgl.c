@@ -279,6 +279,17 @@ void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride
         memcpy(&vuv[2 * i], p + off_uv, 8);
         vcol[4 * i] = p[off_col + 2]; vcol[4 * i + 1] = p[off_col + 1]; vcol[4 * i + 2] = p[off_col]; vcol[4 * i + 3] = p[off_col + 3];
     }
+    { extern int d3d_trazando(void);
+      if (d3d_trazando()) {
+        float y0 = vpos[1], y1 = vpos[1], u0 = vuv[0], u1 = vuv[0], v0 = vuv[1], v1 = vuv[1];
+        for (int i = 1; i < n; i++) { if (vpos[2*i+1] < y0) y0 = vpos[2*i+1]; if (vpos[2*i+1] > y1) y1 = vpos[2*i+1];
+            if (vuv[2*i] < u0) u0 = vuv[2*i]; if (vuv[2*i] > u1) u1 = vuv[2*i]; if (vuv[2*i+1] < v0) v0 = vuv[2*i+1]; if (vuv[2*i+1] > v1) v1 = vuv[2*i+1]; }
+        /* orden: ¿la v crece con la y de pantalla? (sprite derecho en D3D: y hacia abajo y v hacia abajo) */
+        int iy = 0, iY = 0; for (int i = 1; i < n; i++) { if (vpos[2*i+1] < vpos[2*iy+1]) iy = i; if (vpos[2*i+1] > vpos[2*iY+1]) iY = i; }
+        esa_log("[d3d]   textura %dx%d%s, destino %s, y %.3f..%.3f, u %.3f..%.3f, v %.3f..%.3f, v en y alta %.3f / y baja %.3f\n",
+            cur_tex ? cur_tex->w : 0, cur_tex ? cur_tex->h : 0, cur_tex && cur_tex->rt ? " (destino)" : "", flipy ? "FBO" : "pantalla",
+            y0, y1, u0, u1, v0, v1, vuv[2*iY+1], vuv[2*iy+1]);
+      } }
     if (cur_ps && cur_ps->tipo == 1 && !lin && prim >= 4 && prim <= 6 && prepara_distorsion()) {
         flush();
         for (int i = 0; i < n; i++) {

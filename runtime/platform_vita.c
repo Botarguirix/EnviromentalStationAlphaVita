@@ -19,6 +19,7 @@ static int16_t axes[6];
 
 void plat_init(void) {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
+    esa_log("[build] compilado %s %s\n", __DATE__, __TIME__);
     esa_log("[vita] relojes CPU %d MHz, GPU %d MHz, bus %d MHz (objetivo 500/222: los sube el usuario)\n",
             scePowerGetArmClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetBusClockFrequency());
 }
