@@ -9,7 +9,18 @@ static int port;
 static int th(SceSize a, void *p) {
     (void)a; (void)p; x64_cpu_init_thread(); x64_set_teb(x64_new_teb());
     static int16_t buf[2][2 * AUDIO_GRAIN]; int k = 0;
-    for (;;) { xaudio_mix(buf[k], AUDIO_GRAIN); sceAudioOutOutput(port, buf[k]); k ^= 1; }
+    uint64_t peor = 0; unsigned tarde = 0, n = 0;   /* huecos: la mezcla (con sus llamadas al juego) tarda más que un bloque */
+    const uint64_t bloque = AUDIO_GRAIN * 1000000ull / AUDIO_RATE;
+    for (;;) {
+        uint64_t t0 = esa_ticks_us();
+        xaudio_mix(buf[k], AUDIO_GRAIN);
+        uint64_t d = esa_ticks_us() - t0; if (d > peor) peor = d; if (d > bloque) tarde++;
+        sceAudioOutOutput(port, buf[k]); k ^= 1;
+        if (++n % 1000 == 0) {
+            esa_log("[audio] salida: peor mezcla %.2f ms (bloque %.2f ms), %u bloques tarde de 1000%s\n", peor / 1000.0, bloque / 1000.0, tarde, tarde ? " [CPU-bound] hueco en el sonido" : " [ok]");
+            peor = 0; tarde = 0;
+        }
+    }
     return 0;
 }
 void audio_out_start(void) {
