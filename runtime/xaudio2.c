@@ -141,6 +141,8 @@ void xaudio_mix(int16_t *out, int n) {
                 k--; continue;
             }
             float l = sample_at(v, x, f, 0), r = sample_at(v, x, f, 1);
+            float fr = (float)(v->pos - f);          /* entre dos muestras (tono cambiado u otra frecuencia): interpolación lineal */
+            if (fr > 0.f && f + 1 < frames) { l += (sample_at(v, x, f + 1, 0) - l) * fr; r += (sample_at(v, x, f + 1, 1) - r) * fr; }
             acc[2 * k] += l * v->vol; acc[2 * k + 1] += r * v->vol;
             v->pos += step; v->samples_played++;
         }
