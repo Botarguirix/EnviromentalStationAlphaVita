@@ -2,7 +2,7 @@
 # Modo hibrido de depuracion en PC x86-64 (codigo original + traducido en el mismo proceso). Usa el C de ~/esa/out.
 set -e
 J=${1:-8}
-P=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
 T=$P/tools; R=$P/runtime
 cd ~/esa
 cmp -s $T/x64rt.h out/x64rt.h || cp $T/x64rt.h out/

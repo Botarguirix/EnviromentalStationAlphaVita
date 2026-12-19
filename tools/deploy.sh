@@ -1,11 +1,12 @@
 #!/bin/bash
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
 # Despliegue en la Vita .67 con vita-agent (WSL). Uso: deploy.sh [--datos] [--no-launch]
 #  --datos: sube tambien la copia del usuario (exe, Assets.dat, Data/) a ux0:data/esa/ (una vez, ~51 MB)
 set -e
 VA=~/wsl-agent-esa67.sh
 G="/mnt/c/Program Files (x86)/Steam/steamapps/common/Environmental Station Alpha"
 VPK=${VPK:-~/esa/vita/esa_personal.vpk}   # build_vita.sh deja siempre aqui el VPK (tambien con PROF=1)
-OUT=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita/capturas/vita
+OUT=$P/capturas/vita
 mkdir -p $OUT
 snap=$($VA system snapshot)
 echo "$snap" | grep -o '"ip_address":"[^"]*"\|"foreground":"[^"]*"' || true

@@ -2,7 +2,7 @@
 # Empaqueta ~/esa/vita/eboot.bin en esa_personal.vpk (WSL). Lo llama build_vita.sh; también sirve solo para cambiar la LiveArea.
 # Arte: vita/sce_sys_personal/ (arte del juego, de tools/make_livearea_personal.py) si existe; si no, el icono propio de mkicon.py.
 set -e
-P=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
 T=$P/tools; A=$P/vita/sce_sys_personal
 export VITASDK=$HOME/vitasdk PATH=$HOME/vitasdk/bin:$PATH
 cd ~/esa/vita

@@ -2,7 +2,7 @@
 # Arnes de PC (WSL, gcc -m32: punteros de 32 bits como en la Vita). Uso: build_pc.sh [jobs] [retraducir=1]
 set -e
 J=${1:-8}
-P=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
 T=$P/tools; R=$P/runtime
 cd ~/esa
 if [ "${2:-1}" = 1 ]; then

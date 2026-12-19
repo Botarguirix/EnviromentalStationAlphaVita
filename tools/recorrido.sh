@@ -3,7 +3,7 @@
 # Sube ux0:data/esa/tour.txt, lanza el juego, empieza partida (Cruz x5), y mientras dura el recorrido hace una
 # captura por sala (capturas/vita/salas/X-Y.jpg). Al final deja las lineas [recorrido] en capturas/vita/recorrido_<hora>.txt
 # y mueve el tour_<hora>.txt a pruebas/ (el agente no deja reutilizar una ruta: cada subida lleva sufijo).
-P=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita; V=$HOME/wsl-agent-esa67.sh; I=$P/tools/vita_input
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd); V=$HOME/wsl-agent-esa67.sh; I=$P/tools/vita_input
 F=${1:-300}; D=${2:-0}; L=${3:-todas}
 OUT=$P/capturas/vita/salas; mkdir -p $OUT
 { echo "FRAMES $F"; echo "DESDE $D"; if [ "$L" = todas ]; then echo todas; else echo "$L" | tr ';' '\n'; fi; } > /tmp/tour.txt

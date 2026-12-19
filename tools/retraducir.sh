@@ -1,7 +1,7 @@
 #!/bin/bash
 # Vuelve a traducir el .exe a C en ~/esa/out (WSL) y copia solo los archivos que cambian (para no recompilar todo).
 set -e
-P=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
 T=$P/tools; R=$P/runtime
 cd ~/esa
 grep -o "^SDLN([A-Za-z0-9_]*)" $R/sdl_native.c | sed "s/SDLN(\(.*\))/\1/" | sort > sdln.txt

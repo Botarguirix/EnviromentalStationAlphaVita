@@ -2,8 +2,9 @@
 # Traduce y compila todo el .exe para la Vita (en WSL, en ~/esa). Uso: build_all.sh [jobs]
 set -e
 J=${1:-4}
-T=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita/tools
-R=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita/runtime
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
+T=$P/tools
+R=$P/runtime
 cd ~/esa
 python3 $T/x64funcs.py esa.exe dis.txt funcs.tsv
 # tramos que el barrido lineal desensamblo mal: otra vez desde su entrada

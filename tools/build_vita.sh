@@ -3,7 +3,7 @@
 # El VPK lleva codigo derivado del juego: es PERSONAL, no se publica.
 set -e
 J=${1:-4}
-P=/mnt/c/Users/USUARIO/Proyectos/EnviromentalStationAlphaVita
+P=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)
 T=$P/tools; R=$P/runtime
 export VITASDK=$HOME/vitasdk PATH=$HOME/vitasdk/bin:$PATH
 cd ~/esa; cmp -s $T/x64rt.h out/x64rt.h || cp $T/x64rt.h out/
