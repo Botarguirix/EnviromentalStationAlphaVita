@@ -286,8 +286,8 @@ void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride
             if (vuv[2*i] < u0) u0 = vuv[2*i]; if (vuv[2*i] > u1) u1 = vuv[2*i]; if (vuv[2*i+1] < v0) v0 = vuv[2*i+1]; if (vuv[2*i+1] > v1) v1 = vuv[2*i+1]; }
         /* orden: ¿la v crece con la y de pantalla? (sprite derecho en D3D: y hacia abajo y v hacia abajo) */
         int iy = 0, iY = 0; for (int i = 1; i < n; i++) { if (vpos[2*i+1] < vpos[2*iy+1]) iy = i; if (vpos[2*i+1] > vpos[2*iY+1]) iY = i; }
-        esa_log("[d3d]   textura %dx%d%s, destino %s, y %.3f..%.3f, u %.3f..%.3f, v %.3f..%.3f, v en y alta %.3f / y baja %.3f\n",
-            cur_tex ? cur_tex->w : 0, cur_tex ? cur_tex->h : 0, cur_tex && cur_tex->rt ? " (destino)" : "", flipy ? "FBO" : "pantalla",
+        esa_log("[d3d]   textura %p %dx%d%s, destino %s, y %.3f..%.3f, u %.3f..%.3f, v %.3f..%.3f, v en y alta %.3f / y baja %.3f\n",
+            (void *)cur_tex, cur_tex ? cur_tex->w : 0, cur_tex ? cur_tex->h : 0, cur_tex && cur_tex->rt ? " (destino)" : "", flipy ? "FBO" : "pantalla",
             y0, y1, u0, u1, v0, v1, vuv[2*iY+1], vuv[2*iy+1]);
       } }
     if (cur_ps && cur_ps->tipo == 1 && !lin && prim >= 4 && prim <= 6 && prepara_distorsion()) {

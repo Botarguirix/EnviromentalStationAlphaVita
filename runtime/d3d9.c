@@ -279,13 +279,7 @@ M(t_lock) {
     S32(lr, pitch); S64(lr + 8, (uint32_t)(uintptr_t)(p + off));
     return 0;
 }
-M(t_unlock) {
-    UNUSED; rtex_t *t = nat_of(rcx);
-    if (t && t->pix && t->w == 74 && t->h == 17 && getenv("ESA_VOL")) {   /* PC: volcado BGRA para comparar original y traducido */
-        FILE *vf = fopen(getenv("ESA_VOL"), "wb"); if (vf) { fwrite(t->pix, 4, 74 * 17, vf); fclose(vf); }
-    }
-    if (t) r_tex_unlock(t); return 0;
-}
+M(t_unlock) { UNUSED; rtex_t *t = nat_of(rcx); if (t) r_tex_unlock(t); return 0; }
 M(s_desc) { return t_leveldesc(rcx, 0, rdx, 0, sp); }
 M(s_lock) { return t_lock(rcx, 0, rdx, r8, sp); }
 M(s_unlock) { return t_unlock(rcx, 0, 0, 0, sp); }
