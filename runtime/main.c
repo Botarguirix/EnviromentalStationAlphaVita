@@ -32,6 +32,8 @@ static int prof_thread(SceSize a, void *pp) {
             o += snprintf(buf + o, sizeof(buf) - o, " %x:%u%%", ph_k[b], ph_n[b] * 100 / tot); ph_n[b] = 0;
         }
         esa_log("[perfil] %.0f s, funciones (rva:%% de muestras):%s\n", esa_ticks_us() / 1e6, buf);
+        { static int una; if (++una == 20)   /* nativas falsas: dirección de su función, para resolverla con nm (referencia: esa_log) */
+            esa_log("[perfil] esa_log=%p; ffe00a40=%p ffe007c0=%p\n", (void *)esa_log, (void *)esa_native_fn_quiza(0xffe00a40), (void *)esa_native_fn_quiza(0xffe007c0)); }
         memset(ph_k, 0, sizeof(ph_k)); memset(ph_n, 0, sizeof(ph_n)); tot = 0;
     }
     return 0;

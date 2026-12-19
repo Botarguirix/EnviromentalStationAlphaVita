@@ -38,6 +38,7 @@ const char *esa_native_name(uint32_t fake) {
     unsigned i = (fake - NATFAKE) >> 4;
     return i < (unsigned)nn && N[i].name ? (N[i].name[0] ? N[i].name : "metodo COM") : "?";
 }
+fn_t esa_native_fn_quiza(uint32_t fake) { unsigned i = (fake - NATFAKE) >> 4; return i < (unsigned)nn ? N[i].fn : 0; }
 fn_t esa_native_fn(uint32_t fake) {
     unsigned i = (fake - NATFAKE) >> 4;
     if (i < (unsigned)nn) return N[i].fn;

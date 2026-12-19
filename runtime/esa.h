@@ -32,6 +32,7 @@ void esa_path(const char *in, char *out, size_t n);   /* ruta de Windows del jue
 typedef struct { const char *name; fn_t fn; } native_t;
 uint64_t esa_native_addr(const char *module, const char *name);  /* 0 si no existe */
 fn_t esa_native_fn(uint32_t fake);
+fn_t esa_native_fn_quiza(uint32_t fake);   /* 0 si no existe */
 #define NATFAKE 0xFFE00000u
 
 /* objetos COM falsos: vtable de direcciones falsas */
