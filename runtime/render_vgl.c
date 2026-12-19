@@ -24,6 +24,8 @@ static uint64_t t_frame0, t_draw_us;
 #define MAXB 16384
 static float bpos[MAXB * 2], buv[MAXB * 2]; static uint8_t bcol[MAXB * 4];
 static int bn; static uint32_t bkey[12]; static int lotes_frame;
+static uint64_t t_flush_us; static rtex_t *tex_vistas[256]; static int n_tex_vistas;
+static int corte[16];   /* por qué se vació cada lote en el último frame: 0..11 = campo de la clave, 12 = lleno, 13 = otro (destino, scissor, borrado, textura, Present) */
 static rtex_t *b_tex; static uint32_t b_samp[4], b_rs[8];
 static void flush(void);
 static int bpp_of(int fmt) { return fmt == 28 || fmt == 50 ? 1 : (fmt == 23 || fmt == 25 || fmt == 26 || fmt == 51) ? 2 : 4; }
@@ -155,7 +157,7 @@ static void flush(void) {
     for (int i = 0; i < 8; i++) rs[RI[i]] = r0[i];
     glVertexPointer(2, GL_FLOAT, 0, bpos); glTexCoordPointer(2, GL_FLOAT, 0, buv); glColorPointer(4, GL_UNSIGNED_BYTE, 0, bcol);
     glDrawArrays(GL_TRIANGLES, 0, bn);
-    bn = 0; lotes_frame++; t_draw_us += esa_ticks_us() - t0;
+    bn = 0; lotes_frame++; corte[13]++; { uint64_t d = esa_ticks_us() - t0; t_draw_us += d; t_flush_us += d; }
 }
 /* estado que usan bind_tex y apply_blend: si cambia, el lote se vacía antes de añadir */
 static void clave(uint32_t *k) {
@@ -164,13 +166,19 @@ static void clave(uint32_t *k) {
     k[4] = rs[27]; k[5] = rs[19]; k[6] = rs[20]; k[7] = rs[206]; k[8] = rs[207]; k[9] = rs[208]; k[10] = rs[171]; k[11] = rs[209];
 }
 void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride, const void *idx, int isz, uint32_t nv, int base) {
-    (void)nv; uint64_t t0 = esa_ticks_us();
+    (void)nv;                                       /* sin reloj por dibujo: es una llamada al sistema (se mide al vaciar el lote) */
     int lin = prim >= 1 && prim <= 3;               /* puntos y líneas: sin lote */
     int n = prim == 1 ? npr : prim == 2 ? npr * 2 : prim == 3 ? npr + 1 : prim == 4 ? npr * 3 : npr + 2; if (n > MAXV) n = MAXV;
     if (lin || prim > 6) flush();
     int nt = prim == 4 ? n : (n >= 3 ? (n - 2) * 3 : 0);      /* vértices en triángulos */
     uint32_t k[12]; clave(k);
-    if (!lin && prim <= 6 && bn && (memcmp(k, bkey, sizeof k) || bn + nt > MAXB)) flush();
+    if (!lin && prim <= 6 && bn && (memcmp(k, bkey, sizeof k) || bn + nt > MAXB)) {
+        int c = 12; for (int i = 0; i < 12; i++) if (k[i] != bkey[i]) { c = i; break; }
+        corte[c]++; corte[13]--;                     /* flush() suma 1 a "otro": se descuenta */
+        flush();
+    }
+    if (frame % 600 == 599) { int ya = 0; for (int i = 0; i < n_tex_vistas; i++) if (tex_vistas[i] == cur_tex) { ya = 1; break; }
+      if (!ya && n_tex_vistas < 256) tex_vistas[n_tex_vistas++] = cur_tex; }   /* solo en el frame que va al registro */
     if (!bn) {                                       /* estado del lote nuevo */
         memcpy(bkey, k, sizeof k); b_tex = cur_tex;
         b_samp[0] = samp[0][1]; b_samp[1] = samp[0][2]; b_samp[2] = samp[0][5]; b_samp[3] = samp[0][6];
@@ -191,7 +199,7 @@ void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride
         bind_tex(); apply_blend();
         glVertexPointer(2, GL_FLOAT, 0, vpos); glTexCoordPointer(2, GL_FLOAT, 0, vuv); glColorPointer(4, GL_UNSIGNED_BYTE, 0, vcol);
         glDrawArrays(prim == 1 ? GL_POINTS : prim == 2 ? GL_LINES : prim == 3 ? GL_LINE_STRIP : GL_TRIANGLES, 0, n);
-        draws_frame++; lotes_frame++; t_draw_us += esa_ticks_us() - t0; return;
+        draws_frame++; lotes_frame++; return;
     }
     /* a triángulos: lista tal cual; tira (i, i+1, i+2) con el orden alterno de GL; abanico (0, i+1, i+2) */
     for (int tri = 0, m = prim == 4 ? n / 3 : n - 2; tri < m; tri++) {
@@ -206,7 +214,7 @@ void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride
             memcpy(&bcol[4 * bn], &vcol[4 * s], 4); bn++;
         }
     }
-    draws_frame++; t_draw_us += esa_ticks_us() - t0;
+    draws_frame++;
 }
 void r_draw(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride, const void *idx, int isz, uint32_t nv) {
     r_draw_base(prim, npr, verts, stride, idx, isz, nv, 0);
@@ -221,6 +229,14 @@ void r_present(void) {
     vglSwapBuffers(GL_FALSE);
     frame++;
     esa_frame_stats(t - t_frame0, t_draw_us, draws_frame, vram_bytes);
-    if (frame % 600 == 0) esa_log("[dibujo] %d dibujos de D3D9 en %d lotes de vitaGL en el ultimo frame\n", draws_frame, lotes_frame);
+    if (frame % 600 == 0) esa_log("[dibujo] %d dibujos de D3D9 en %d lotes de vitaGL en el ultimo frame; cortes: textura %d, filtro %d, repeticion %d/%d, mezcla %d/%d/%d/%d/%d/%d/%d/%d, lleno %d, otro %d\n",
+        draws_frame, lotes_frame, corte[0], corte[1], corte[2], corte[3], corte[4], corte[5], corte[6], corte[7], corte[8], corte[9], corte[10], corte[11], corte[12], corte[13]);
+    if (frame % 600 == 0) {
+        int peq = 0, rt = 0; char tl[300]; int o = 0;
+        for (int i = 0; i < n_tex_vistas; i++) { rtex_t *x = tex_vistas[i]; if (!x) continue; if (x->rt) rt++; if (x->w <= 256 && x->h <= 256) peq++;
+            if (o < 250) o += snprintf(tl + o, sizeof tl - o, " %dx%d%s", x->w, x->h, x->rt ? "rt" : ""); }
+        esa_log("[dibujo] %d texturas distintas (%d de <=256, %d destinos); vitaGL %.2f ms del dibujo; tamaños:%s\n", n_tex_vistas, peq, rt, t_flush_us / 1000.0, n_tex_vistas ? tl : "");
+    }
+    memset(corte, 0, sizeof corte); n_tex_vistas = 0; t_flush_us = 0;
     t_frame0 = esa_ticks_us(); t_draw_us = 0; draws_frame = 0; lotes_frame = 0;
 }

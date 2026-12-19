@@ -45,6 +45,7 @@ uint64_t HOOK_colision(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uin
  *   rva 0x6d1d0 (modo 0): rcx = B, rdx = A = [+8] arreglo de ObjectList* terminado en 0. Banderas: B & 0x4080, A & 0x4082;
  *                         prueba (forma de B, forma de A).
  *   rva 0x6ce60 (modo 1): rcx = A = una sola ObjectList, rdx = B. Banderas: A & 0x4080, B & 0x4082; prueba (A, B).
+ *   rva 0x6d600 (modo 2): rcx = B, rdx = A = una sola ObjectList. Banderas y prueba como el modo 0.
  *   B: int n + [+8] arreglo de n ObjectList*. ObjectList: [+8] elementos de 16 bytes {FrameObject *obj; int32 siguiente}
  *   (el 0 es la cabeza de la selección), [+0x10] tamaño. FrameObject: [+0x10] capa, [+0x18] banderas, [+0x28] forma
  *   de colisión (caja de 4 int32 en forma+8).
@@ -64,14 +65,14 @@ static rb_t *g_rb; static int g_nrb;
 
 /* la prueba completa (0x6c690) con los argumentos en el orden de cada variante */
 static inline int prueba(int modo, uint32_t pa, uint32_t pb, uint32_t sp2) {
-    int c = modo ? (int)(F_6c690_orig(pa, pb, pb, 0, sp2) & 0xff) : (int)(F_6c690_orig(pb, pa, pa, 0, sp2) & 0xff);
+    int c = modo == 1 ? (int)(F_6c690_orig(pa, pb, pb, 0, sp2) & 0xff) : (int)(F_6c690_orig(pb, pa, pa, 0, sp2) & 0xff);
 #ifdef X64_PROF
-    g_cpu->prof = modo ? 0xfe0ce60 : 0xfe0d1d0;
+    g_cpu->prof = modo == 1 ? 0xfe0ce60 : modo == 2 ? 0xfe0d600 : 0xfe0d1d0;
 #endif
     return c;
 }
 static inline int pasa_banderas(int modo, uint32_t fa, uint32_t fb) {
-    return modo ? !(fa & 0x4080) && !(fb & 0x4082) : !(fb & 0x4080) && !(fa & 0x4082);
+    return modo == 1 ? !(fa & 0x4080) && !(fb & 0x4082) : !(fb & 0x4080) && !(fa & 0x4082);
 }
 
 static int fase1_exacta(int modo, const uint32_t *al, int na, int nb, uint32_t bl, uint32_t sp2) {
@@ -138,9 +139,9 @@ static int fase1_rapida(int modo, const uint32_t *al, int na, int nb, uint32_t b
             }
             int hay = 0;
             uint32_t acol = Q(obj + 0x28), pa = acol ? acol + 8 : 0, fa = L32(obj + 0x18);
-            if (modo ? !(fa & 0x4080) : !(fa & 0x4082)) {
+            if (modo == 1 ? !(fa & 0x4080) : !(fa & 0x4082)) {
                 const int32_t *ab = PTR(pa); int32_t ax1 = ab[0], ay1 = ab[1], ax2 = ab[2], ay2 = ab[3];
-                uint64_t capa = L64(obj + 0x10); uint32_t fbm = modo ? 0x4082 : 0x4080;
+                uint64_t capa = L64(obj + 0x10); uint32_t fbm = modo == 1 ? 0x4082 : 0x4080;
                 for (int j = 0; j < n; j++) {
                     const rb_t *r = &g_rb[j];
                     if (r->x2 <= ax1 || r->y2 <= ay1 || r->x1 >= ax2 || r->y1 >= ay2) continue;   /* rechazo por caja */
@@ -193,7 +194,8 @@ static int hay_ctl(const char *base) {   /* ux0:data/esa/<base>.txt o <base>_<su
     closedir(d); return r;
 }
 #define VMAX 128
-static int v_on = -1; static unsigned v_n[2], v_mal[2];
+static int v_on = -1; static unsigned v_n[3], v_mal[3];
+static const char *const VNOM[3] = { "6d1d0", "6ce60", "6d600" };
 static void guarda(const uint32_t *ls, int n, int32_t **dst) {
     for (int i = 0; i < n; i++) {
         int sz = I(ls[i] + 0x10); uint32_t it = Q(ls[i] + 8);
@@ -211,15 +213,15 @@ static uint64_t con_verifica(int modo, const uint32_t *al, int na, uint32_t B, u
     for (int k = 0; k < I(B) && n < VMAX; k++) ls[n++] = Q(Q(B + 8) + 8 * k);
     for (int k = 0; k < na && n < VMAX; k++) ls[n++] = al[k];
     guarda(ls, n, antes);
-    uint64_t ro = (modo ? F_6ce60_orig(rcx, rdx, r8, r9, sp) : F_6d1d0_orig(rcx, rdx, r8, r9, sp)) & 0xff;
+    uint64_t ro = (modo == 1 ? F_6ce60_orig(rcx, rdx, r8, r9, sp) : modo == 2 ? F_6d600_orig(rcx, rdx, r8, r9, sp) : F_6d1d0_orig(rcx, rdx, r8, r9, sp)) & 0xff;
     guarda(ls, n, orig); pone(ls, n, antes);
     uint64_t rn = solapa(modo, al, na, B, sp) & 0xff;
     guarda(ls, n, nat);
     int mal = ro != rn;
     for (int i = 0; i < n && !mal; i++) { int sz = I(ls[i] + 0x10); for (int j = 0; j < sz; j++) if (orig[i][j] != nat[i][j]) { mal = 1; break; } }
     v_n[modo]++;
-    if (mal) { pone(ls, n, orig); if (v_mal[modo]++ < 20) esa_log("[verifica] %s DISTINTA en la llamada %u: original %d, nativa %d\n", modo ? "6ce60" : "6d1d0", v_n[modo], (int)ro, (int)rn); }
-    if (v_n[modo] % 10000 == 0) esa_log("[verifica] %s: %u llamadas comparadas, %u distintas\n", modo ? "6ce60" : "6d1d0", v_n[modo], v_mal[modo]);
+    if (mal) { pone(ls, n, orig); if (v_mal[modo]++ < 20) esa_log("[verifica] %s DISTINTA en la llamada %u: original %d, nativa %d\n", VNOM[modo], v_n[modo], (int)ro, (int)rn); }
+    if (v_n[modo] % 10000 == 0) esa_log("[verifica] %s: %u llamadas comparadas, %u distintas\n", VNOM[modo], v_n[modo], v_mal[modo]);
     return ro;
 }
 
@@ -238,4 +240,25 @@ uint64_t HOOK_solapa1(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint
 #endif
     uint32_t al[1] = { (uint32_t)rcx };
     return con_verifica(1, al, 1, (uint32_t)rdx, rcx, rdx, r8, r9, sp);
+}
+uint64_t HOOK_solapa2(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp) {  /* rva 0x6d600 */
+#ifdef X64_PROF
+    g_cpu->prof = 0xfe0d600;
+#endif
+    uint32_t al[1] = { (uint32_t)rdx };
+    return con_verifica(2, al, 1, (uint32_t)rcx, rcx, rdx, r8, r9, sp);
+}
+
+/* rva 0xf9ff0: "seleccionar todos" de un grupo de listas (rcx = grupo: int n + [+8] n ObjectList*): por cada lista,
+   elementos[0].siguiente = tamaño - 1 y elementos[i].siguiente = i - 1. Devuelve rcx. Llamada antes de casi cada
+   condición de evento (4 % del tiempo en la sala 26-11). */
+uint64_t HOOK_selec_todo(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp) {
+    (void)rdx; (void)r8; (void)r9; (void)sp;
+    uint32_t G = (uint32_t)rcx; int n = I(G); uint32_t gl = Q(G + 8);
+    for (int k = 0; k < n; k++) {
+        uint32_t L = Q(gl + 8 * k); int sz = I(L + 0x10); uint32_t it = Q(L + 8);
+        S32(it + 8, (uint32_t)(sz - 1));
+        for (int i = 1; i < sz; i++) S32(it + 16 * i + 8, (uint32_t)(i - 1));
+    }
+    return rcx;
 }
