@@ -10,7 +10,9 @@ OUT=$P/capturas/vita
 mkdir -p $OUT
 snap=$($VA system snapshot)
 echo "$snap" | grep -o '"ip_address":"[^"]*"\|"foreground":"[^"]*"' || true
-echo "$snap" | grep -q '192.168.1.XX' || { echo "ERROR: el agente no responde desde la .67"; exit 1; }
+# IP esperada: ESA_VITA_IP, o la que tiene configurada el agente de esta consola (no se escribe en el repositorio)
+IP=${ESA_VITA_IP:-$(grep -o '"vita_ip": *"[^"]*"' ~/vita-agent-config-esa67/config.json 2>/dev/null | cut -d'"' -f4)}
+[ -n "$IP" ] && echo "$snap" | grep -q "\"$IP\"" || { echo "ERROR: el agente no responde desde la consola configurada (${IP:-sin IP})"; exit 1; }
 pgrep -af vita_agent.py | grep -v $$ | grep -q serve && echo "aviso: hay otro cliente del agente en marcha"
 $VA fs mkdir --yes ux0:data/esa || true
 $VA fs mkdir --yes ux0:data/esa/save || true

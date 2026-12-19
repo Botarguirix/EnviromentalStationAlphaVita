@@ -4,13 +4,11 @@ Hablar en **español**. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cif
 Conocimiento común de ports: `..\_VitaComun\conocimiento\00_INDICE.md`.
 
 ## Separación entre proyectos
-- Este proyecto vive solo en `C:\Users\USUARIO\Proyectos\EnviromentalStationAlphaVita`. No modificar RivalsVita, Valdis, Momodora ni otros proyectos: de ellos solo se leen documentos.
+- Este proyecto vive solo en su propia carpeta (la ruta exacta está en `CLAUDE.local.md`, que no se publica). No modificar RivalsVita, Valdis, Momodora ni otros proyectos: de ellos solo se leen documentos.
 - Trabajo pesado en WSL, en `~/esa` (disco de WSL, rápido): copia del `.exe`, desensamblado, C traducido y objetos. **Nada de eso entra al repositorio** (deriva del juego).
 
 ## Vita
-- Consola de este proyecto: **192.168.1.XX**, reservada el 17-12-2026 (`~/VITAS_RESERVADAS.txt` en WSL).
-- Agente: `~/wsl-agent-esa67.sh` (configuración `~/vita-agent-config-esa67`). Pendiente: emparejar (el usuario pulsa OK en la consola).
-- Las otras consolas (.41, .42, .48, .62) son de otros proyectos: no tocarlas.
+- La consola del proyecto, su IP, la reserva y el agente (`~/wsl-agent-esa<N>.sh`) están en `CLAUDE.local.md` (no se publica). Las demás consolas son de otros proyectos: no tocarlas.
 - Una sola sesión de agente a la vez: `pgrep -af vita_agent.py` y `system snapshot` (mirar `ip_address` y `foreground`) antes de nada.
 
 ## Reglas del encargo

@@ -3,3 +3,5 @@ vita/sce_sys_personal/
 capturas/
 __pycache__/
 *.pyc
+CLAUDE.local.md
+tools/local.env
