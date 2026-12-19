@@ -96,6 +96,59 @@ uint64_t HOOK_solapa(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint3
     if (v_n % 10000 == 0) esa_log("[verifica] solapa: %u llamadas comparadas, %u distintas\n", v_n, v_mal);
     return ro;
 }
+/* B en un arreglo compacto (una lectura dispersa por objeto y llamada, no por par): caja de la forma, objeto, banderas,
+   capa y número de bit. Los elementos de B sin forma se quitan de la selección al llegar al primer objeto de A con
+   forma, con las mismas escrituras que hace el original en esa primera pasada. */
+typedef struct { int32_t x1, y1, x2, y2; uint64_t objq, capa; uint32_t col, flags, bit, pad; } rb_t;
+static rb_t *g_rb; static int g_nrb;
+static int fase1_rapida(uint32_t al, int nb, uint32_t bl, uint32_t sp2) {
+    int n = 0, quitados = 0, alguno = 0;
+    for (int li = 0;; li++) {
+        uint32_t L = Q(al + 8 * li); if (!L) break;
+        uint32_t it = Q(L + 8);
+        int prev = 0, idx = I(it + 8);
+        while (idx) {
+            uint64_t objq = L64(it + 16 * idx); uint32_t obj = (uint32_t)objq; int next = I(it + 16 * idx + 8);
+            if (!L64(obj + 0x28)) { S32(it + 16 * prev + 8, next); idx = next; continue; }
+            if (!quitados) {                         /* primera pasada por B: quitar los sin forma y copiar el resto */
+                quitados = 1; int off = 0;
+                for (int k = 0; k < nb; k++) {
+                    uint32_t BL = Q(bl + 8 * k), bit = Q(BL + 8);
+                    int bprev = 0, bi = I(bit + 8);
+                    while (bi) {
+                        uint64_t boq = L64(bit + 16 * bi); uint32_t bo = (uint32_t)boq; int bn = I(bit + 16 * bi + 8);
+                        uint32_t bcol = Q(bo + 0x28);
+                        if (!L64(bo + 0x28)) { S32(bit + 16 * bprev + 8, bn); bi = bn; continue; }
+                        if (n >= g_nrb) { g_nrb = g_nrb ? g_nrb * 2 : 256; g_rb = realloc(g_rb, g_nrb * sizeof(rb_t)); }
+                        rb_t *r = &g_rb[n++]; const int32_t *bx = PTR(bcol + 8);
+                        r->x1 = bx[0]; r->y1 = bx[1]; r->x2 = bx[2]; r->y2 = bx[3];
+                        r->objq = boq; r->capa = L64(bo + 0x10); r->col = bcol; r->flags = L32(bo + 0x18);
+                        r->bit = (uint32_t)(off + bi - 1);
+                        bprev = bi; bi = bn;
+                    }
+                    off += I(BL + 0x10) - 1;
+                }
+            }
+            int hay = 0;
+            uint32_t acol = Q(obj + 0x28), pa = acol ? acol + 8 : 0;
+            if (!(L32(obj + 0x18) & 0x4082)) {
+                const int32_t *ab = PTR(pa); int32_t ax1 = ab[0], ay1 = ab[1], ax2 = ab[2], ay2 = ab[3];
+                uint64_t capa = L64(obj + 0x10);
+                for (int j = 0; j < n; j++) {
+                    const rb_t *r = &g_rb[j];
+                    if (r->x2 <= ax1 || r->y2 <= ay1 || r->x1 >= ax2 || r->y1 >= ay2) continue;   /* rechazo por caja */
+                    if (r->objq == objq || (r->flags & 0x4080) || r->capa != capa) continue;
+                    if (F_6c690_orig(r->col + 8, pa, pa, 0, sp2) & 0xff) {
+                        alguno = hay = 1; g_bits[r->bit >> 5] |= 1u << (r->bit & 31);
+                    }
+                }
+            }
+            if (!hay) S32(it + 16 * prev + 8, next); else prev = idx;
+            idx = next;
+        }
+    }
+    return alguno;
+}
 static uint64_t solapa_nativo(uint64_t rcx, uint64_t rdx, uint32_t sp) {
     uint32_t B = (uint32_t)rcx, A = (uint32_t)rdx;
     int nb = I(B); uint32_t bl = Q(B + 8);
@@ -108,6 +161,11 @@ static uint64_t solapa_nativo(uint64_t rcx, uint64_t rdx, uint32_t sp) {
     memset(g_bits, 0, nw * 4);
     uint32_t sp2 = ((sp - 0x300) & ~0xFu) - 8;      /* pila para la prueba traducida, como si la llamara el original */
     uint32_t al = Q(A + 8); int alguno = 0;
+    {   /* camino rápido si ninguna lista de A es también de B (si lo es, quitar de A cambia B a mitad del bucle) */
+        int misma = 0;
+        for (int li = 0; !misma; li++) { uint32_t L = Q(al + 8 * li); if (!L) break; for (int k = 0; k < nb; k++) if (Q(bl + 8 * k) == L) misma = 1; }
+        if (!misma) { alguno = fase1_rapida(al, nb, bl, sp2); goto fase2; }
+    }
     for (int li = 0;; li++) {
         uint32_t L = Q(al + 8 * li); if (!L) break;
         uint32_t it = Q(L + 8);
@@ -139,6 +197,7 @@ static uint64_t solapa_nativo(uint64_t rcx, uint64_t rdx, uint32_t sp) {
             idx = next;
         }
     }
+fase2:
     if (!alguno) return 0;
     int off = 0;
     for (int k = 0; k < nb; k++) {
