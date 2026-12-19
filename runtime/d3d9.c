@@ -1,6 +1,7 @@
 /* Direct3D 9 falso para Chowdren. Los objetos COM viven en memoria del juego: [0] = puntero a la vtable
  * (direcciones falsas o thunks que x64_dispatch convierte en estas funciones). El dibujo real lo hace render.c
  * (vitaGL en la Vita, rasterizador por software en el PC). Metodos sin implementar: registran el hueco y devuelven S_OK. */
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,7 +107,21 @@ M(dv_getd3d) { UNUSED; S64((uint32_t)rdx, g_d3d); return 0; }
 M(dv_caps) { UNUSED; fill_caps((uint32_t)rdx); return 0; }
 M(dv_dispmode) { UNUSED; fill_mode((uint32_t)r8); return 0; }
 M(dv_reset) { UNUSED; uint32_t pp = (uint32_t)rdx; esa_log("[d3d9] Reset %ux%u\n", L32(pp), L32(pp + 4)); r_init(L32(pp), L32(pp + 4)); return 0; }
-M(dv_present) { UNUSED; DT("Present"); r_present(); return 0; }
+/* traza de un frame (ux0:data/esa/trazad3d*.txt): a los 5000 frames (ya en la sala) registra todas las llamadas de un frame y vuelca el
+   código de los sombreadores de píxeles a ux0:data/esa/sombreadores/ps_NN.bin */
+#include <dirent.h>
+static int traza_on = -1, traza_frame;
+static int hay_traza(void) {
+    DIR *d = opendir(ESA_DATA); if (!d) return 0; struct dirent *e; int r = 0;
+    while ((e = readdir(d))) if (!strncmp(e->d_name, "trazad3d", 8)) r = 1;
+    closedir(d); return r;
+}
+M(dv_present) {
+    UNUSED; DT("Present");
+    if (traza_on < 0) traza_on = hay_traza();
+    if (traza_on) { traza_frame++; if (traza_frame == 5000) { g_trace_d3d = 1; esa_log("[d3d] --- traza de un frame ---\n"); } else if (traza_frame == 5001) g_trace_d3d = 0; }
+    r_present(); return 0;
+}
 static uint64_t g_backbuf;
 M(dv_getbackbuffer) {
     UNUSED; if (!g_backbuf) g_backbuf = make_obj(g_vt_surf, K_SURF, r_backbuffer());
@@ -204,14 +219,23 @@ M(dv_createvs) {
     UNUSED; uint32_t len = shader_len((uint32_t)rdx);
     S64((uint32_t)r8, make_obj(g_vt_simple, K_VS, r_shader_create(0, PTR(rdx), len))); return 0;
 }
+extern int r_shader_id(void *s);
 M(dv_createps) {
     UNUSED; uint32_t len = shader_len((uint32_t)rdx);
-    S64((uint32_t)r8, make_obj(g_vt_simple, K_PS, r_shader_create(1, PTR(rdx), len))); return 0;
+    void *s = r_shader_create(1, PTR(rdx), len);
+    if (traza_on < 0) traza_on = hay_traza();
+    if (traza_on) {
+        char p[128]; mkdir(ESA_DATA "sombreadores", 0777);
+        snprintf(p, sizeof p, ESA_DATA "sombreadores/ps_%02d.bin", r_shader_id(s));
+        FILE *f = fopen(p, "wb"); if (f) { fwrite(PTR(rdx), 1, len, f); fclose(f); }
+        esa_log("[d3d] CreatePixelShader %d: %u bytes\n", r_shader_id(s), len);
+    }
+    S64((uint32_t)r8, make_obj(g_vt_simple, K_PS, s)); return 0;
 }
 M(dv_setvs) { UNUSED; r_set_shader(0, nat_of(rdx)); return 0; }
-M(dv_setps) { UNUSED; r_set_shader(1, nat_of(rdx)); return 0; }
+M(dv_setps) { UNUSED; DT("SetPixelShader %d", r_shader_id(nat_of(rdx))); r_set_shader(1, nat_of(rdx)); return 0; }
 M(dv_setvsc) { UNUSED; r_set_consts(0, (uint32_t)rdx, (const float *)PTR(r8), (uint32_t)r9); return 0; }
-M(dv_setpsc) { UNUSED; r_set_consts(1, (uint32_t)rdx, (const float *)PTR(r8), (uint32_t)r9); return 0; }
+M(dv_setpsc) { UNUSED; if (g_trace_d3d) { const float *c = PTR(r8); DT("SetPixelShaderConstantF %u n %u: %.3f %.3f %.3f %.3f", (unsigned)rdx, (unsigned)r9, c[0], c[1], c[2], c[3]); } r_set_consts(1, (uint32_t)rdx, (const float *)PTR(r8), (uint32_t)r9); return 0; }
 M(dv_setstream) {
     UNUSED; if (rdx == 0) { g_vb = nat_of(r8); g_vb_off = (uint32_t)r9; g_vb_stride = (uint32_t)ARG(5); }
     return 0;

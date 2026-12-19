@@ -13,7 +13,9 @@ static int vpx, vpy, vpw, vph;
 static uint32_t rs[256], samp[4][16];
 static rtex_t *cur_tex;
 static uint8_t *decl;
-static int off_pos = 0, off_col = 8, off_uv = 12;
+static int off_pos = 0, off_col = 8, off_uv = 12, off_uv1 = -1;
+static rtex_t *cur_tex1;                 /* textura de la unidad 1 (fondo del efecto de distorsión) */
+static float psc[32][4];                 /* constantes del sombreador de píxeles */
 static uint64_t vram_bytes; static int ntex, draws_frame, frame;
 static uint64_t t_frame0, t_draw_us;
 
@@ -98,7 +100,23 @@ void r_clear(uint32_t c) { flush();
     glClear(GL_COLOR_BUFFER_BIT);
 }
 void r_colorfill(rtex_t *t, int *rc, uint32_t c) { (void)t; (void)rc; (void)c; }
-void r_stretch(rtex_t *s, int *sr, rtex_t *d, int *dr, int f) { (void)s; (void)sr; (void)d; (void)dr; (void)f; }
+/* StretchRect: copia un rectángulo de un destino de dibujo a otra superficie. ESA lo usa para copiar la sala ya dibujada
+   a la textura de fondo del efecto de distorsión (pantanos, agua). Sin esto se veía el mapa de distorsión (franjas verde
+   oliva). Mismo tamaño: glCopyTexSubImage2D desde el FBO de origen (las texturas de FBO guardan la fila 0 arriba, como D3D). */
+void r_stretch(rtex_t *s, int *sr, rtex_t *d, int *dr, int f) {
+    (void)f; flush();
+    if (!s || !d || !d->gpu || s == d) return;
+    int sx = sr ? sr[0] : 0, sy = sr ? sr[1] : 0, sw = sr ? sr[2] - sr[0] : s->w, sh = sr ? sr[3] - sr[1] : s->h;
+    int dx = dr ? dr[0] : 0, dy = dr ? dr[1] : 0, dw = dr ? dr[2] - dr[0] : d->w, dh = dr ? dr[3] - dr[1] : d->h;
+    static int nl; if (nl++ < 6) esa_log("[render] StretchRect %dx%d%s (%d,%d %dx%d) -> %dx%d (%d,%d %dx%d)\n", s->w, s->h, s == &bb ? " pantalla" : "", sx, sy, sw, sh, d->w, d->h, dx, dy, dw, dh);
+    if (sw != dw || sh != dh) { static int ne; if (ne++ < 4) esa_log("[render] StretchRect con escala: sin implementar\n"); return; }
+    GLuint fb = s == &bb ? 0 : ((gtex_t *)s->gpu)->fbo;
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    glBindTexture(GL_TEXTURE_2D, ((gtex_t *)d->gpu)->tex);
+    if (s == &bb) glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dx, dy, sx, s->h - sy - sh, sw, sh);
+    else glCopyTexSubImage2D(GL_TEXTURE_2D, 0, dx, dy, sx, sy, sw, sh);
+    apply_target();                                  /* vuelve al destino actual */
+}
 void r_set_transform(uint32_t w, const float *m) { (void)w; (void)m; }
 static GLenum gl_blend(uint32_t f) {
     switch (f) { case 1: return GL_ZERO; case 2: return GL_ONE; case 3: return GL_SRC_COLOR; case 4: return GL_ONE_MINUS_SRC_COLOR;
@@ -118,20 +136,35 @@ void r_set_render_state(uint32_t st, uint32_t v) {
     rs[st] = v;
     if (st == 174) { flush(); if (v) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST); }
 }
-void r_set_texture(uint32_t s, rtex_t *t) { if (s == 0) cur_tex = t; }
+void r_set_texture(uint32_t s, rtex_t *t) { if (s == 0) cur_tex = t; else if (s == 1) { flush(); cur_tex1 = t; } }
 void r_set_tss(uint32_t s, uint32_t t, uint32_t v) { (void)s; (void)t; (void)v; }
 void r_set_sampler(uint32_t s, uint32_t t, uint32_t v) { if (s < 4 && t < 16) samp[s][t] = v; }
 void r_set_decl(void *d) {
-    decl = d;
+    decl = d; off_uv1 = -1;
     for (int i = 0; decl && decl[8 * i] != 0xff && i < 16; i++) {
         int off = decl[8 * i + 2] | decl[8 * i + 3] << 8, use = decl[8 * i + 6], ui = decl[8 * i + 7];
-        if (use == 0) off_pos = off; else if (use == 10) off_col = off; else if (use == 5 && ui == 0) off_uv = off;
+        if (use == 0) off_pos = off; else if (use == 10) off_col = off; else if (use == 5 && ui == 0) off_uv = off; else if (use == 5 && ui == 1) off_uv1 = off;
     }
 }
 void r_set_fvf(uint32_t f) { (void)f; }
-void *r_shader_create(int ps, const void *code, uint32_t len) { (void)ps; (void)code; (void)len; return malloc(1); }
-void r_set_shader(int ps, void *s) { (void)ps; (void)s; }
-void r_set_consts(int ps, uint32_t st, const float *v, uint32_t n) { (void)ps; (void)st; (void)v; (void)n; }
+/* sombreadores de D3D9: de momento se guardan (número y código) para poder identificarlos y, más adelante, emularlos */
+typedef struct { int ps, id, tipo; uint32_t len; uint8_t *code; } sh_t;   /* tipo: 0 textura x color, 1 distorsión, -1 desconocido */
+static sh_t *cur_ps;
+int r_shader_id(void *s) { return s ? ((sh_t *)s)->id : -1; }
+void *r_shader_create(int ps, const void *code, uint32_t len) {
+    static int n[2]; sh_t *s = calloc(1, sizeof *s); s->ps = ps; s->id = n[ps != 0]++; s->len = len;
+    s->code = malloc(len ? len : 1); if (len) memcpy(s->code, code, len);
+    /* se reconocen por la tabla de constantes de HLSL (nombres) y el tamaño; el código de cada uno está en d3d9.c/RUNTIME */
+    int tiene(const char *n) { size_t l = strlen(n); for (uint32_t i = 0; i + l <= len; i++) if (!memcmp(s->code + i, n, l)) return 1; return 0; }
+    if (!ps) s->tipo = 0;
+    else if (len == 612 && tiene("_background_texture") && tiene("_backtex_offset") && tiene("_texture_size") && tiene("_width") && tiene("_height")) s->tipo = 1;
+    else if (len == 208 && tiene("_texture") && !tiene("_background_texture")) s->tipo = 0;
+    else { s->tipo = -1; esa_log("[render] sombreador de pixeles %d desconocido (%u bytes): se dibuja como textura x color\n", s->id, len); }
+    if (ps) esa_log("[render] sombreador de pixeles %d: %s\n", s->id, s->tipo == 1 ? "distorsion (fondo desplazado)" : s->tipo == 0 ? "textura x color" : "desconocido");
+    return s;
+}
+void r_set_shader(int ps, void *s) { if (ps) { if (s != cur_ps) flush(); cur_ps = s; } }
+void r_set_consts(int ps, uint32_t st, const float *v, uint32_t n) { if (!ps) return; flush(); for (uint32_t i = 0; i < n && st + i < 32; i++) memcpy(psc[st + i], v + 4 * i, 16); }
 
 static void bind_tex(void) {
     if (!cur_tex || !cur_tex->gpu) { glDisable(GL_TEXTURE_2D); return; }
@@ -165,6 +198,57 @@ static void clave(uint32_t *k) {
     k[0] = (uint32_t)(uintptr_t)g; k[1] = samp[0][5] == 2 || samp[0][6] == 2; k[2] = samp[0][1] == 3; k[3] = samp[0][2] == 3;
     k[4] = rs[27]; k[5] = rs[19]; k[6] = rs[20]; k[7] = rs[206]; k[8] = rs[207]; k[9] = rs[208]; k[10] = rs[171]; k[11] = rs[209];
 }
+/* Sombreador de distorsión de ESA (ps_3_0, 612 bytes), traducido instrucción a instrucción:
+ *   def c0 (-0.5, 0, 0, 0)          mov r0.xy, c5           mul r0.x, r0.x, c6.x      texld r1, v0, s0
+ *   add r0.zw, r1.xy, c0.x          dp2add r1.x, r0.x, r0.z, c0.y   (= 2*r0.x*r0.z)
+ *   mul r0.x, r0.y, c4.x            dp2add r1.y, r0.x, r0.w, c0.y   add r0.xy, r1, v1
+ *   mad r0.xy, r0, c3.zw, c3.xy     texld oC0, r0, s1
+ * c3 = _backtex_offset, c4 = _height, c5 = _texture_size, c6 = _width; s0 = _texture (mapa de distorsión, el sprite),
+ * s1 = _background_texture (la sala copiada con StretchRect). El color del vértice no se usa. */
+static GLuint prog_dist; static GLint u_c3, u_c4, u_c5, u_c6, u_s0, u_s1;
+static float vuv1[MAXV * 2];
+static GLuint compila(GLenum tipo, const char *src) {
+    GLuint s = glCreateShader(tipo); glShaderSource(s, 1, &src, NULL); glCompileShader(s);
+    GLint ok = 0; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char b[512] = ""; glGetShaderInfoLog(s, sizeof b, NULL, b); esa_log("[render] sombreador GLSL no compila: %s\n", b); }
+    return s;
+}
+static int prepara_distorsion(void) {
+    if (prog_dist) return prog_dist != (GLuint)-1;
+    const char *vs = "attribute vec2 p; attribute vec2 t0; attribute vec2 t1; varying vec2 v0; varying vec2 v1;\n"
+                     "void main() { gl_Position = vec4(p, 0.0, 1.0); v0 = t0; v1 = t1; }\n";
+    const char *fs = "uniform sampler2D s0; uniform sampler2D s1; uniform vec4 c3; uniform vec4 c4; uniform vec4 c5; uniform vec4 c6;\n"
+                     "varying vec2 v0; varying vec2 v1;\n"
+                     "void main() { vec4 r1 = texture2D(s0, v0); vec2 k = vec2(c5.x * c6.x, c5.y * c4.x);\n"
+                     "  vec2 d = 2.0 * k * (r1.xy - 0.5); vec2 uv = (d + v1) * c3.zw + c3.xy; gl_FragColor = texture2D(s1, uv); }\n";
+    GLuint p = glCreateProgram();
+    glAttachShader(p, compila(GL_VERTEX_SHADER, vs)); glAttachShader(p, compila(GL_FRAGMENT_SHADER, fs));
+    glBindAttribLocation(p, 0, "p"); glBindAttribLocation(p, 1, "t0"); glBindAttribLocation(p, 2, "t1");
+    glLinkProgram(p); GLint ok = 0; glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) { esa_log("[render] programa de distorsion no enlaza: se dibuja sin efecto\n"); prog_dist = (GLuint)-1; return 0; }
+    prog_dist = p;
+    u_c3 = glGetUniformLocation(p, "c3"); u_c4 = glGetUniformLocation(p, "c4"); u_c5 = glGetUniformLocation(p, "c5"); u_c6 = glGetUniformLocation(p, "c6");
+    u_s0 = glGetUniformLocation(p, "s0"); u_s1 = glGetUniformLocation(p, "s1");
+    esa_log("[render] programa de distorsion listo\n");
+    return 1;
+}
+static void dibuja_distorsion(int prim, int n) {
+    static int nl; if (nl++ < 3) esa_log("[render] dibujo con distorsion: %d vertices, fondo %dx%d, c3 %.3f %.3f %.3f %.3f c4 %.1f c5 %.4f %.4f c6 %.1f\n",
+        n, cur_tex1 ? cur_tex1->w : 0, cur_tex1 ? cur_tex1->h : 0, psc[3][0], psc[3][1], psc[3][2], psc[3][3], psc[4][0], psc[5][0], psc[5][1], psc[6][0]);
+    apply_blend();
+    glUseProgram(prog_dist);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, cur_tex1 && cur_tex1->gpu ? ((gtex_t *)cur_tex1->gpu)->tex : 0);
+    glActiveTexture(GL_TEXTURE0); bind_tex();
+    glUniform1i(u_s0, 0); glUniform1i(u_s1, 1);
+    glUniform4fv(u_c3, 1, psc[3]); glUniform4fv(u_c4, 1, psc[4]); glUniform4fv(u_c5, 1, psc[5]); glUniform4fv(u_c6, 1, psc[6]);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, vpos);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, vuv);
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, vuv1);
+    glDrawArrays(prim == 5 ? GL_TRIANGLE_STRIP : prim == 6 ? GL_TRIANGLE_FAN : GL_TRIANGLES, 0, n);
+    glDisableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2);
+    glUseProgram(0);
+    lotes_frame++;
+}
 void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride, const void *idx, int isz, uint32_t nv, int base) {
     (void)nv;                                       /* sin reloj por dibujo: es una llamada al sistema (se mide al vaciar el lote) */
     int lin = prim >= 1 && prim <= 3;               /* puntos y líneas: sin lote */
@@ -194,6 +278,15 @@ void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride
         vpos[2 * i] = x + hx; vpos[2 * i + 1] = flipy ? hy - y : y - hy;
         memcpy(&vuv[2 * i], p + off_uv, 8);
         vcol[4 * i] = p[off_col + 2]; vcol[4 * i + 1] = p[off_col + 1]; vcol[4 * i + 2] = p[off_col]; vcol[4 * i + 3] = p[off_col + 3];
+    }
+    if (cur_ps && cur_ps->tipo == 1 && !lin && prim >= 4 && prim <= 6 && prepara_distorsion()) {
+        flush();
+        for (int i = 0; i < n; i++) {
+            int kk = idx ? (isz == 2 ? ((const uint16_t *)idx)[i] : (int)((const uint32_t *)idx)[i]) + base : i;
+            const uint8_t *p = vb + (size_t)kk * stride;
+            if (off_uv1 >= 0) memcpy(&vuv1[2 * i], p + off_uv1, 8); else { vuv1[2 * i] = vuv[2 * i]; vuv1[2 * i + 1] = vuv[2 * i + 1]; }
+        }
+        dibuja_distorsion(prim, n); draws_frame++; return;
     }
     if (lin || prim > 6) {
         bind_tex(); apply_blend();

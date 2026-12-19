@@ -198,3 +198,4 @@ void r_present(void) {
     if (s) { char b[16]; snprintf(b, sizeof b, ",%d,", frame); char l[1024]; snprintf(l, sizeof l, ",%s,", s); if (strstr(l, b)) want = 1; }
     if (want) { char p[256]; snprintf(p, sizeof p, ESA_DATA "shot_%05d.png", frame); r_save_png(&bb, p); esa_log("[render] captura %s\n", p); }
 }
+int r_shader_id(void *s) { (void)s; return -1; }

@@ -36,3 +36,4 @@ void r_set_shader(int ps, void *s) { (void)ps; (void)s; }
 void r_set_consts(int ps, uint32_t st, const float *v, uint32_t n) { (void)ps; (void)st; (void)v; (void)n; }
 void r_draw(uint32_t p, uint32_t n, const void *v, uint32_t s, const void *i, int isz, uint32_t nv) { (void)p; (void)n; (void)v; (void)s; (void)i; (void)isz; (void)nv; ndraws++; }
 void r_draw_base(uint32_t p, uint32_t n, const void *v, uint32_t s, const void *i, int isz, uint32_t nv, int b) { (void)b; r_draw(p, n, v, s, i, isz, nv); }
+int r_shader_id(void *s) { (void)s; return -1; }
