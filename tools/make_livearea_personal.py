@@ -1,7 +1,8 @@
 """LiveArea PERSONAL de ESA (arte del juego: solo para el VPK personal, nunca a git ni a un Release).
 
 Uso: python tools/make_livearea_personal.py [carpeta_origen] [carpeta_salida]
-  origen (por defecto work/livearea_src): portada.jpg (arte vertical), titulo.png (960x544), dibujo.jpg (arte dibujado)
+  origen (por defecto work/livearea_src): portada.jpg (arte vertical), titulo.png (960x544), dibujo.jpg (arte dibujado),
+  fondo.png (opcional: fondo de la LiveArea)
   salida (por defecto vita/sce_sys_personal): icon0.png, pic0.png, livearea/contents/{bg,startup}.png, template.xml
 Todas las PNG en modo P con paleta completa de 768 (si no, la instalación falla con 0x8010113D).
 """
@@ -52,11 +53,19 @@ guarda(ajusta(portada, (int(w * 0.07), int(h * 0.02), int(w * 0.91), int(h * 0.0
 # Pantalla de arranque: la imagen de título tal cual
 guarda(titulo.resize((960, 544), Image.LANCZOS), os.path.join(DST, 'pic0.png'))
 
-# Fondo 840x500: el logo queda arriba a la izquierda y la estación a la derecha, fuera de la zona que tapa la puerta (x 280-560, y 139-297)
-# (la imagen entera a 840 de ancho, con franjas negras arriba y abajo: el fondo ya es espacio negro)
-esc = titulo.resize((840, round(544 * 840 / 960)), Image.LANCZOS)
-bg = Image.new('RGB', (840, 500), titulo.getpixel((480, 2)))
-bg.paste(esc, (0, (500 - esc.height) // 2))
+# Fondo 840x500. Si hay fondo.png (arte elegido por el usuario el 20-12-2026: estación flotante y astronauta a la derecha),
+# se escala a 500 de alto y se recorta por la IZQUIERDA (espacio vacío) para que la estación y el astronauta queden enteros.
+# Si no, el de antes: la imagen de título a 840 de ancho con franjas negras arriba y abajo.
+fondo_png = os.path.join(SRC, 'fondo.png')
+if os.path.exists(fondo_png):
+    fondo = Image.open(fondo_png).convert('RGB')
+    ancho = round(fondo.width * 500 / fondo.height)
+    esc = fondo.resize((ancho, 500), Image.LANCZOS)
+    bg = esc.crop((ancho - 840, 0, ancho, 500)) if ancho >= 840 else esc.resize((840, 500), Image.LANCZOS)
+else:
+    esc = titulo.resize((840, round(544 * 840 / 960)), Image.LANCZOS)
+    bg = Image.new('RGB', (840, 500), titulo.getpixel((480, 2)))
+    bg.paste(esc, (0, (500 - esc.height) // 2))
 guarda(bg, os.path.join(DST, 'livearea', 'contents', 'bg.png'))
 
 # Puerta 280x158: el dibujo con el logo arriba (el botón Iniciar tapa el 20 % de abajo)
