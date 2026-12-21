@@ -7,6 +7,7 @@
 #include "esa.h"
 #include "platform.h"
 
+int steam_local_es(const char *lib); uint32_t steam_local_handle(void); uint64_t steam_local_func(const char *n);
 #define SDLN(name) uint64_t SDLN_##name(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp)
 #include <stdlib.h>
 #define ILOG(n) do { static int c_; if (getenv("ESA_SDLLOG") && c_++ < 6) esa_log("[sdl] %s(0x%llx, %lld)\n", n, (unsigned long long)rcx, (long long)rdx); } while (0)
@@ -85,10 +86,11 @@ SDLN(SDL_LoadFile) {
 SDLN(SDL_free) { UNUSED; free(PTR(rcx)); return 0; }
 SDLN(SDL_LoadObject) {
     UNUSED; const char *n = GSTR(rcx);
+    if (steam_local_es(n)) { esa_log("[sdl] LoadObject(%s): Steam local (logros locales)\n", n); return steam_local_handle(); }
     esa_log("[sdl] LoadObject(%s): no disponible en la Vita\n", n);
     return 0;
 }
-SDLN(SDL_LoadFunction) { UNUSED; return 0; }
+SDLN(SDL_LoadFunction) { UNUSED; return (uint32_t)rcx == steam_local_handle() ? steam_local_func(GSTR(rdx)) : 0; }
 
 /* ---- utilidades de cadena */
 SDLN(SDL_strlen) { UNUSED; return strlen(GSTR(rcx)); }
