@@ -22,6 +22,7 @@ void plat_init(void) {
     esa_log("[build] compilado %s %s\n", __DATE__, __TIME__);
     esa_log("[vita] relojes CPU %d MHz, GPU %d MHz, bus %d MHz (objetivo 500/222: los sube el usuario)\n",
             scePowerGetArmClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetBusClockFrequency());
+    { extern void jit_prueba(void); jit_prueba(); }   /* solo con ux0:data/esa/jitprueba*.txt */
 }
 void plat_poll(void) {
     prevpad = pad;
