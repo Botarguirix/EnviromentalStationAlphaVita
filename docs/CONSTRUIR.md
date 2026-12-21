@@ -28,11 +28,13 @@ La versión del `.exe` con la que se ha probado tiene este SHA-256:
 | Sonido (Ogg → PCM) y texturas | **La Vita**, al arrancar, a partir de `Assets.dat` | Cada arranque (~21 s hasta la primera imagen; sin caché) | La memoria de la consola |
 | Partidas y ajustes | El juego | Al guardar | `ux0:data/esa/save/` |
 
+**El único paso en el PC es traducir el código** (decisión del usuario, 20-12-2026); copiar los archivos originales y todo lo demás ocurre en la Vita.
+
 **Importante:** el VPK **no** puede traducir el `.exe` por sí solo en la Vita. Traducir y compilar 17 000 funciones necesita un
 compilador (el build completo tarda 13 min en un PC con 8 hilos) y la Vita no lo tiene. Por eso hay **un paso en el PC** y el
 VPK sale **personal**. Todo lo demás lo hace la Vita con los archivos originales. Hacer que un VPK genérico y compartible
 traduzca el juego en la consola exigiría un recompilador dinámico (JIT) de x86-64 a ARM dentro de la Vita: no existe hoy y el
-rendimiento (60 fps con la lógica a ~12 ms por frame) es muy dudoso.
+rendimiento (60 fps con la lógica a ~12 ms por frame) es muy dudoso. Medido el 20-12-2026: la Vita sí ejecuta código generado en el momento (bloques de 16 MiB), pero el código traducido sin optimizar ocupa 59 MB y no arranca; haría falta un recompilador optimizado dentro de la consola (ver `ROADMAP.md`, H10).
 
 ## Pasos
 
