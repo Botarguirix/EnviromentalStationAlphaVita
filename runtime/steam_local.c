@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include "esa.h"
 
+void overlay_toast(const char *id);
 #define STEAM_HANDLE 0x53544d01u
 #define MAXL 128
 static struct { char n[48]; long t; } L[MAXL];
@@ -36,7 +37,8 @@ static int busca(const char *n) { for (int i = 0; i < nl; i++) if (!strcmp(L[i].
 static int ntr; static void tr(const char *w, uint64_t a, uint64_t b) { if (ntr++ < 12) esa_log("[logros] llamada %s (0x%llx, 0x%llx)\n", w, (unsigned long long)a, (unsigned long long)b); }
 M(s_ret0) { UNUSED; tr("ret0", rcx, rdx); return 0; }
 M(s_ret1) { UNUSED; tr("ret1", rcx, rdx); return 1; }
-M(s_init) { UNUSED; carga(); esa_log("[logros] Steam local listo (sin Steam; logros en %s)\n", RUTA); return 0; }  /* k_ESteamAPIInitResult_OK */
+M(s_init) { UNUSED; carga();
+    { FILE *t = fopen(ESA_DATA "logrotest.txt", "r"); if (t) { fclose(t); overlay_toast("ach_key"); overlay_toast("ach_spider"); esa_log("[logros] prueba de avisos (logrotest.txt): dos avisos, sin desbloquear nada\n"); } } esa_log("[logros] Steam local listo (sin Steam; logros en %s)\n", RUTA); return 0; }  /* k_ESteamAPIInitResult_OK */
 M(s_user) { UNUSED; return 1; }
 
 /* ---- objetos: [0] = vtable */
@@ -52,7 +54,7 @@ M(u_set) {   /* SetAchievement(nombre) */
     UNUSED; carga(); const char *n = GSTR(rdx);
     if (busca(n) < 0 && nl < MAXL) {
         strncpy(L[nl].n, n, 47); L[nl].t = (long)time(NULL); nl++; guarda();
-        esa_log("[logros] DESBLOQUEADO %s (%d en total)\n", n, nl);
+        esa_log("[logros] DESBLOQUEADO %s (%d en total)\n", n, nl); overlay_toast(n);
     }
     return 1;
 }
@@ -109,3 +111,20 @@ uint64_t steam_local_func(const char *n) {
 }
 int steam_local_es(const char *lib) { return strstr(lib, "steam_api") != NULL; }
 uint32_t steam_local_handle(void) { return STEAM_HANDLE; }
+
+/* ---- lista para la capa de pantalla: ids que trae el juego (strings del .exe) y nombre visible.
+ * Los nombres son provisionales (el juego solo trae los ids; los nombres reales estan en Steam). */
+static const struct { const char *id, *nombre; } LISTA[] = {
+    {"ach_ai", "IA"}, {"ach_alien", "Alienígena"}, {"ach_beetle", "Escarabajo"}, {"ach_bikeH", "Moto H"}, {"ach_crown", "Corona"},
+    {"ach_end", "Final"}, {"ach_eye", "Ojo"}, {"ach_final", "Final definitivo"}, {"ach_guarda", "Guardián A"}, {"ach_guardb", "Guardián B"},
+    {"ach_guardc", "Guardián C"}, {"ach_jelly", "Medusa"}, {"ach_key", "Llave"}, {"ach_mending", "Reparación"}, {"ach_multicore", "Multinúcleo"},
+    {"ach_overgrowth", "Maleza"}, {"ach_plague", "Plaga"}, {"ach_scrapping", "Chatarra"}, {"ach_secret", "Secreto"}, {"ach_secretb", "Secreto B"},
+    {"ach_security", "Seguridad"}, {"ach_serpent", "Serpiente"}, {"ach_spider", "Araña"}, {"ach_spirit", "Espíritu"}, {"ach_statue", "Estatua"},
+    {"ach_surface", "Superficie"},
+};
+#define NLISTA ((int)(sizeof LISTA / sizeof *LISTA))
+int steam_local_total(void) { return NLISTA; }
+int steam_local_cuenta(void) { carga(); int c = 0; for (int i = 0; i < NLISTA; i++) c += busca(LISTA[i].id) >= 0; return c; }
+int steam_local_logrado_i(int i) { carga(); return i >= 0 && i < NLISTA && busca(LISTA[i].id) >= 0; }
+const char *steam_local_nombre_i(int i) { return i >= 0 && i < NLISTA ? LISTA[i].nombre : ""; }
+const char *steam_local_nombre_id(const char *id) { for (int i = 0; i < NLISTA; i++) if (!strcmp(LISTA[i].id, id)) return LISTA[i].nombre; return id; }

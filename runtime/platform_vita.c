@@ -30,6 +30,7 @@ void plat_poll(void) {
     uint32_t b = pad.buttons;
     { static uint32_t ult; static int nlog; if (b != ult && nlog < 40) { nlog++; esa_log("[mando] botones Vita 0x%05x\n", (unsigned)b); } ult = b; }
     /* SDL_GameControllerButton: A=0 B=1 X=2 Y=3 BACK=4 GUIDE=5 START=6 LS=7 RS=8 LB=9 RB=10 UP=11 DOWN=12 LEFT=13 RIGHT=14 */
+    { extern int overlay_abierto(void); if (overlay_abierto()) b = 0; }   /* con la lista de logros abierta, el juego no recibe botones */
     cur[0] = !!(b & SCE_CTRL_CROSS); cur[1] = !!(b & SCE_CTRL_CIRCLE); cur[2] = !!(b & SCE_CTRL_SQUARE); cur[3] = !!(b & SCE_CTRL_TRIANGLE);
     cur[4] = !!(b & SCE_CTRL_SELECT); cur[6] = !!(b & SCE_CTRL_START); cur[9] = !!(b & SCE_CTRL_LTRIGGER); cur[10] = !!(b & SCE_CTRL_RTRIGGER);
     cur[11] = !!(b & SCE_CTRL_UP); cur[12] = !!(b & SCE_CTRL_DOWN); cur[13] = !!(b & SCE_CTRL_LEFT); cur[14] = !!(b & SCE_CTRL_RIGHT);

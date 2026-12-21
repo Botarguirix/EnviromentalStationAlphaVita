@@ -330,6 +330,9 @@ void r_present(void) {
     { extern cpu_t *g_main_cpu; if (g_main_cpu) g_main_cpu->prof = 1; }   /* perfil: rva 1 = Present (vitaGL + espera del vsync) */
 #endif
     flush();
+#ifdef __vita__
+    { extern void overlay_draw(void); overlay_draw(); apply_target(); }
+#endif
     vglSwapBuffers(GL_FALSE);
     frame++;
     esa_frame_stats(t - t_frame0, t_draw_us, draws_frame, vram_bytes);
