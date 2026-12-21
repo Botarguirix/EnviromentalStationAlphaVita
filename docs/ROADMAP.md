@@ -1,6 +1,6 @@
 # Environmental Station Alpha PSVITA — Roadmap
 
-Actualizado: 2026-12-18. Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso · ⚠️ estimación
+Actualizado: 2026-12-20. **Release 1.0 "jugable"** (tag `v1.0.0`, VPK personal + datos en zip local, nada en git): partida, mando, audio y guardado vistos en la Vita; mediana 57,6 fps a 333 MHz, 60 fps a 500 MHz en las salas medidas. No es "completa": faltan H8, medir todas las salas a 500 MHz y la regresión de 26-11. Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso · ⚠️ estimación
 
 Documentos: [VIABILIDAD.md](VIABILIDAD.md) · [TRADUCTOR.md](TRADUCTOR.md) · [RUNTIME.md](RUNTIME.md)
 
