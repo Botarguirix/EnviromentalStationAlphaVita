@@ -19,7 +19,31 @@ La versión del `.exe` con la que se ha probado tiene este SHA-256:
 `bebe4878a0a0afa32e17cf0453ea87847231f2d0d40244fd8a4fa73b4548318c`. Con otra versión del juego **el traductor puede fallar**
 (las direcciones de la tabla de SDL, `6e22e0` en `tools/preparar_esa.sh`, son de esa versión).
 
+## Quién genera qué
+
+| Qué | Quién lo genera | Cuándo | Dónde queda |
+|---|---|---|---|
+| **El código del juego** (la lógica del `.exe`, traducida a C y compilada para ARM) | **El PC**, con `tools/construir.sh` y **tu** `.exe` | Una vez por cada build | Dentro de **tu VPK personal** (no se comparte) |
+| Datos del juego (`Assets.dat`, `Data/`, el propio `.exe`) | **Nadie**: se copian tal cual | Una vez | `ux0:data/esa/` en la Vita |
+| Sonido (Ogg → PCM) y texturas | **La Vita**, al arrancar, a partir de `Assets.dat` | Cada arranque (~21 s hasta la primera imagen; sin caché) | La memoria de la consola |
+| Partidas y ajustes | El juego | Al guardar | `ux0:data/esa/save/` |
+
+**Importante:** el VPK **no** puede traducir el `.exe` por sí solo en la Vita. Traducir y compilar 17 000 funciones necesita un
+compilador (el build completo tarda 13 min en un PC con 8 hilos) y la Vita no lo tiene. Por eso hay **un paso en el PC** y el
+VPK sale **personal**. Todo lo demás lo hace la Vita con los archivos originales. Hacer que un VPK genérico y compartible
+traduzca el juego en la consola exigiría un recompilador dinámico (JIT) de x86-64 a ARM dentro de la Vita: no existe hoy y el
+rendimiento (60 fps con la lógica a ~12 ms por frame) es muy dudoso.
+
 ## Pasos
+
+**Forma rápida, un solo comando** (comprueba tu carpeta del juego y las herramientas, traduce, compila, empaqueta y te dice qué copiar):
+
+```bash
+bash tools/construir.sh "/ruta/a/la/carpeta/del/juego"           # el 1.er build tarda ~15 min
+bash tools/construir.sh "/ruta/a/la/carpeta/del/juego" --solo-comprobar   # solo mira que todo esté en orden
+```
+
+Los mismos pasos, uno a uno:
 
 ```bash
 # 1. Traducir tu .exe a C en ~/esa (unos minutos; el resultado NO va al repositorio)
@@ -48,6 +72,7 @@ Los scripts usan la carpeta donde está el repositorio (no hay rutas fijas).
 Detalle en [`ROADMAP.md`](ROADMAP.md) y en el encabezado de `runtime/trucos.c`.
 
 ## Qué se ha comprobado y qué no
+- **`tools/construir.sh`** (comprobaciones de carpeta, versión y herramientas): probado con la carpeta correcta, con una carpeta equivocada y con un `.exe` de otra versión; el build completo que encadena es el de la prueba de abajo.
 - **Construcción desde cero, comprobada (19-12-2026):** en una carpeta limpia (otro `HOME`, misma máquina, mismo `.exe`),
   `preparar_esa.sh` tarda 36 s y produce **los mismos 72 archivos de C**, byte a byte, que el flujo de desarrollo;
   `build_vita.sh` compila y empaqueta en 13 min y da un VPK de 6 707 413 bytes (el de desarrollo, 6 707 388: la diferencia
