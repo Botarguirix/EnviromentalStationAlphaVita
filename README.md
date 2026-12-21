@@ -23,9 +23,8 @@ medidas (más calor y desgaste con relojes altos). Falta verificar el juego comp
 Descarga `esa_vita_v1.0.0.vpk` del [release](https://github.com/Botarguirix/EnviromentalStationAlphaVita/releases/latest) (o constrúyelo tú, ver abajo). **Los datos del juego no van incluidos**: hacen falta tu copia legal de Steam (App 350070, build 21659272).
 1. Ten en la Vita `libshacccg.suprx` en `ur0:data/`.
 2. Instala el VPK del release con VitaShell (o, si prefieres construirlo: `bash tools/construir.sh "<carpeta del juego>"` en el PC con WSL + VitaSDK).
-3. (ya hecho en el paso 2) en la Vita (VitaShell).
-4. Copia `Environmental Station Alpha.exe`, `Assets.dat` y `Data/` a `ux0:data/esa/`.
-5. Abre el juego. Las partidas quedan en `ux0:data/esa/save/`; el registro, en `ux0:data/esa/esa_log.txt`.
+3. Copia `Environmental Station Alpha.exe`, `Assets.dat` y `Data/` a `ux0:data/esa/`.
+4. Abre el juego. Las partidas quedan en `ux0:data/esa/save/`; el registro, en `ux0:data/esa/esa_log.txt`.
 
 **Controles:** Cruz = saltar / aceptar · Cuadrado = disparar / pasar diálogo · Círculo = usar (guardar en la cabina) · cruceta = mover.
 
