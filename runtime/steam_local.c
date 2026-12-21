@@ -17,6 +17,13 @@ void overlay_toast(const char *id);
 static struct { char n[48]; long t; } L[MAXL];
 static int nl, cargado;
 static const char *RUTA = ESA_DATA "save/logros.txt";
+#include <dirent.h>
+/* logrotest.txt o logrotest_<sufijo>.txt (el agente no reescribe una ruta ya usada: VitaComun 06) */
+static int hay_logrotest(void) {
+    DIR *d = opendir(ESA_DATA); if (!d) return 0; struct dirent *e; int r = 0;
+    while ((e = readdir(d))) if (!strncmp(e->d_name, "logrotest", 9)) r = 1;
+    closedir(d); return r;
+}
 
 static void guarda(void) {
     mkdir(ESA_DATA "save", 0777);
@@ -38,7 +45,7 @@ static int ntr; static void tr(const char *w, uint64_t a, uint64_t b) { if (ntr+
 M(s_ret0) { UNUSED; tr("ret0", rcx, rdx); return 0; }
 M(s_ret1) { UNUSED; tr("ret1", rcx, rdx); return 1; }
 M(s_init) { UNUSED; carga();
-    { FILE *t = fopen(ESA_DATA "logrotest.txt", "r"); if (t) { fclose(t); overlay_toast("ach_key"); overlay_toast("ach_spider"); esa_log("[logros] prueba de avisos (logrotest.txt): dos avisos, sin desbloquear nada\n"); } } esa_log("[logros] Steam local listo (sin Steam; logros en %s)\n", RUTA); return 0; }  /* k_ESteamAPIInitResult_OK */
+    { if (hay_logrotest()) { overlay_toast("ach_key"); overlay_toast("ach_spider"); esa_log("[logros] prueba de avisos (logrotest.txt): dos avisos, sin desbloquear nada\n"); } } esa_log("[logros] Steam local listo (sin Steam; logros en %s)\n", RUTA); return 0; }  /* k_ESteamAPIInitResult_OK */
 M(s_user) { UNUSED; return 1; }
 
 /* ---- objetos: [0] = vtable */

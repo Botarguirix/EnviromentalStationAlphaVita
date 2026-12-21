@@ -26,6 +26,6 @@ Descarga `esa_vita_v1.0.0.vpk` del [release](https://github.com/Botarguirix/Envi
 3. Copia `Environmental Station Alpha.exe`, `Assets.dat` y `Data/` a `ux0:data/esa/`.
 4. Abre el juego. Las partidas quedan en `ux0:data/esa/save/`; el registro, en `ux0:data/esa/esa_log.txt`.
 
-**Controles:** Cruz = saltar / aceptar · Cuadrado = disparar / pasar diálogo · Círculo = usar (guardar en la cabina) · cruceta = mover.
+**Controles:** Cruz = saltar / aceptar · Cuadrado = disparar / pasar diálogo · Círculo = usar (guardar en la cabina) · cruceta = mover · START = pausa del juego · **SELECT = menú del port** (logros: cuántos llevas y cuáles; el juego se congela mientras está abierto).
 
 Guía completa con requisitos y solución de problemas: [`docs/CONSTRUIR.md`](docs/CONSTRUIR.md).

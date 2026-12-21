@@ -331,7 +331,7 @@ void r_present(void) {
 #endif
     flush();
 #ifdef __vita__
-    { extern void overlay_draw(void); overlay_draw(); apply_target(); }
+    { extern void overlay_draw(void); extern void overlay_menu_si_pedido(void); overlay_draw(); overlay_menu_si_pedido(); apply_target(); }
 #endif
     vglSwapBuffers(GL_FALSE);
     frame++;
