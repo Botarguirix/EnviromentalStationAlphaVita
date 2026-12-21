@@ -12,7 +12,7 @@ if [ -f $A/icon0.png ]; then
   cp -r $A/. sce_sys/
   EXTRA="-a sce_sys/icon0.png=sce_sys/icon0.png -a sce_sys/pic0.png=sce_sys/pic0.png"
   for f in bg.png startup.png template.xml; do EXTRA="$EXTRA -a sce_sys/livearea/contents/$f=sce_sys/livearea/contents/$f"; done
-  echo "arte: sce_sys_personal"
+  echo "arte: $A"
 else
   python3 $T/mkicon.py sce_sys/icon0.png
   EXTRA="-a sce_sys/icon0.png=sce_sys/icon0.png"
