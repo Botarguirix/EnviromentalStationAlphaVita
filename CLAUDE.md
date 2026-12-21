@@ -12,7 +12,7 @@ Conocimiento común de ports: `..\_VitaComun\conocimiento\00_INDICE.md`.
 - Una sola sesión de agente a la vez: `pgrep -af vita_agent.py` y `system snapshot` (mirar `ip_address` y `foreground`) antes de nada.
 
 ## Reglas del encargo
-- Solo la copia legal de Steam (App 350070, buildid 21659272). El C traducido ya no está prohibido en el VPK público (decisión del usuario, 20-12-2026); los datos del juego (`.exe`, `Assets.dat`, `Data/`) y su arte no se publican.
+- Solo la copia legal de Steam (App 350070, buildid 21659272). El C traducido ya no está prohibido en el VPK público (decisión del usuario, 20-12-2026). La LiveArea del VPK público lleva el arte del juego que aportó el usuario (`vita/arte_final`, decisión del usuario, 21-12-2026). Los datos del juego (`.exe`, `Assets.dat`, `Data/`) no se publican.
 - Lo más fiel posible al original; 60 fps; RAM < 381 MiB (DMR), VRAM < 112 MiB, informadas en cada build; audio < 1 ms por frame.
 - Relojes 500/222 MHz: los sube el usuario (avisar de calor y desgaste). 4 núcleos con CapUnlocker.
 - Logs de rendimiento y error con `[CPU-bound]`/`[GPU-bound]`/`[VMEM-bound]`/`[RAM-bound]`/`[bandwidth-bound]` y la causa.
