@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #include "esa.h"
 #include "render.h"
 
@@ -145,6 +146,10 @@ static void tri(const vtx_t *a, const vtx_t *b, const vtx_t *c) {
         put(x, y, s);
     }
 }
+/* con ESA_HASH la huella es de todo lo que el juego manda dibujar (vertices, textura, viewport), sin pintar pixeles
+   (con ESA_SHOT si se pinta) */
+static uint64_t g_hd = 1469598103934665603ull; static int g_sin = -1; static unsigned g_nd;
+static void mezcla(const void *p, size_t n) { const uint8_t *b = p; for (size_t i = 0; i < n; i++) g_hd = (g_hd ^ b[i]) * 1099511628211ull; }
 void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride, const void *idx, int isz, uint32_t nv, int base) {
     (void)nv; decl_offsets();
     const uint8_t *vb = verts;
@@ -153,6 +158,12 @@ void r_draw_base(uint32_t prim, uint32_t npr, const void *verts, uint32_t stride
     for (int i = 0; i < nidx; i++) {
         int k = idx ? (isz == 2 ? ((const uint16_t *)idx)[i] : (int)((const uint32_t *)idx)[i]) + base : i;
         fetch(vb + (size_t)k * stride, &v[i]);
+    }
+    if (g_sin < 0) { const char *s = getenv("ESA_SHOT"); g_sin = getenv("ESA_HASH") ? (s && *s ? 1 : 2) : 0; }
+    if (g_sin) {
+        int e[7] = { prim, nidx, tex[0] ? tex[0]->w : 0, tex[0] ? tex[0]->h : 0, vpw, vph, (int)rs[27] };
+        mezcla(e, sizeof e); mezcla(v, sizeof(vtx_t) * nidx); g_nd++;
+        if (g_sin == 2) { free(v); return; }
     }
     if (prim == 4) for (int i = 0; i + 2 < nidx; i += 3) tri(&v[i], &v[i + 1], &v[i + 2]);
     else if (prim == 5) for (int i = 0; i + 2 < nidx; i++) tri(&v[i], &v[i + 1], &v[i + 2]);
@@ -193,6 +204,17 @@ void r_save_png(rtex_t *t, const char *path) {
 }
 void r_present(void) {
     frame++; g_frames = frame;
+    { int esa_det_avanza(uint64_t us); esa_det_avanza(16667); }
+    { /* ESA_HASH=N: huella FNV de la imagen cada N frames; ESA_FIN=N: salir en el frame N */
+        static int cada = -1, fin; static uint64_t t0; struct timespec ts;
+        if (cada < 0) { const char *h = getenv("ESA_HASH"), *f = getenv("ESA_FIN"); cada = h ? atoi(h) : 0; fin = f ? atoi(f) : 0; }
+        if (cada && frame % cada == 0) {
+            esa_log("[huella] %d %016llx (%u dibujos)\n", frame, (unsigned long long)g_hd, g_nd);
+        }
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts); uint64_t t = ts.tv_sec * 1000000ull + ts.tv_nsec / 1000;
+        if (fin && frame == fin / 2) t0 = t;
+        if (fin && frame >= fin) { esa_log("[cpu] hilo principal, segunda mitad: %.3f ms por frame\n", (t - t0) / 1000.0 / (fin - fin / 2)); esa_exit(0); }
+    }
     const char *s = getenv("ESA_SHOT"); int want = 0;
     if (g_shot_every && frame % g_shot_every == 0) want = 1;
     if (s) { char b[16]; snprintf(b, sizeof b, ",%d,", frame); char l[1024]; snprintf(l, sizeof l, ",%s,", s); if (strstr(l, b)) want = 1; }

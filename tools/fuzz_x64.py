@@ -137,8 +137,11 @@ int main(int argc, char **argv) {
   uint8_t *mem = mmap((void*)0x10000000, 1<<21, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED|MAP_32BIT, -1, 0);
   static st_t a, b; static uint8_t m0[WIN], mn[WIN]; uint8_t *w = mem + 0xF0000;
   int iters = argc > 1 ? atoi(argv[1]) : 300, bad = 0, badtests = 0, n = sizeof T_ / sizeof *T_;
-  srand(12345);
+  /* SEMILLA=n cambia los estados; PARTE=i TOTAL=n ejecuta solo una de cada n pruebas (para repartir entre procesos) */
+  int parte = getenv("PARTE") ? atoi(getenv("PARTE")) : 0, total = getenv("TOTAL") ? atoi(getenv("TOTAL")) : 1;
+  srand(getenv("SEMILLA") ? atoi(getenv("SEMILLA")) : 12345);
   for (int t = 0; t < n; t++) {
+    if (t % total != parte) continue;
     int fails = 0;
     if (argc > 2) { fprintf(stderr, "PRUEBA %d %s\n", t, T_[t].txt); }
     for (int it = 0; it < iters && fails < 1; it++) {

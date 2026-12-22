@@ -5,7 +5,16 @@
 #include <string.h>
 #include <math.h>
 
+/* vista vectorial: con ella gcc copia los xmm con una instruccion NEON y guarda en registros las variables locales
+   (sin ella, cada copia de 16 bytes daba varias idas y vueltas por la pila) */
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+typedef uint8x16_t vec_t;
+#else
+typedef uint8_t vec_t __attribute__((vector_size(16), aligned(8)));
+#endif
 typedef union {
+    vec_t v;
     uint64_t q[2]; int64_t sq[2]; uint32_t d[4]; int32_t sd[4]; uint16_t w[8]; int16_t sw[8];
     uint8_t b[16]; int8_t sb[16]; float f[4]; double fd[2];
 } xmm_t;
@@ -69,6 +78,9 @@ static inline uint64_t CALLI(uint64_t t, uint64_t rcx, uint64_t rdx, uint64_t r8
     return x64_dispatch(t)(rcx, rdx, r8, r9, rsp);
 }
 
+/* llamada por puntero sin rax/r10/r11 (el ABI no los pasa; __guard_dispatch_icall lee g_rax, que pone quien llama) */
+#define CALLN(t, a, b, c, d, sp) (x64_dispatch(t)((a), (b), (c), (d), (sp)))
+
 /* memoria: el juego no alinea; memcpy de tamano fijo da cargas sin alinear seguras en ARMv7 */
 #define PTR(a) ((void *)(uintptr_t)(uint32_t)(a))
 static inline uint8_t L8(uint32_t a) { return *(volatile uint8_t *)PTR(a); }
@@ -83,6 +95,13 @@ static inline void S16(uint32_t a, uint16_t v) { memcpy(PTR(a), &v, 2); }
 static inline void S32(uint32_t a, uint32_t v) { memcpy(PTR(a), &v, 4); }
 static inline void S64(uint32_t a, uint64_t v) { memcpy(PTR(a), &v, 8); }
 static inline void SX(uint32_t a, xmm_t v) { memcpy(PTR(a), &v, 16); }
+#ifdef __ARM_NEON
+static inline vec_t LV(uint32_t a) { return vld1q_u8((const uint8_t *)PTR(a)); }
+static inline void SV(uint32_t a, vec_t v) { vst1q_u8((uint8_t *)PTR(a), v); }
+#else
+static inline vec_t LV(uint32_t a) { vec_t v; memcpy(&v, PTR(a), 16); return v; }
+static inline void SV(uint32_t a, vec_t v) { memcpy(PTR(a), &v, 16); }
+#endif
 static inline xmm_t XQ(uint64_t v) { xmm_t x; x.q[0] = v; x.q[1] = 0; return x; }
 static inline xmm_t XD(uint32_t v) { xmm_t x; x.q[0] = v; x.q[1] = 0; return x; }
 #define XZQ XQ

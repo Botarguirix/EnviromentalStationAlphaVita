@@ -91,6 +91,9 @@ int main(int argc, char **argv) {
 #ifndef __vita__
     { struct sigaction sa = {0}; sa.sa_sigaction = on_segv; sa.sa_flags = SA_SIGINFO; sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGFPE, &sa, 0); sigaction(SIGILL, &sa, 0); }
 #endif
+#ifndef __vita__
+    void esa_det_init(void); esa_det_init();
+#endif
 #ifdef ESA_HOST64
     void host64_early(void); host64_early();
 #endif

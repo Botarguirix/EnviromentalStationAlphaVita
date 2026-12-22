@@ -13,28 +13,12 @@ Modelo (docs/TRADUCTOR.md):
 - Flags: locales; solo se calculan los que algun camino lee (analisis de vida por flag).
 - Llamadas indirectas y vtables: dispatch(); importaciones de Windows: imp_<DLL>_<funcion>().
 """
-import collections, os, re, sys
+import collections, gc, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from x64pe import PE, parse_dis
 
-R64 = ['rax', 'rcx', 'rdx', 'rbx', 'rsp', 'rbp', 'rsi', 'rdi'] + ['r%d' % i for i in range(8, 16)]
-REG = {}
-for i, r in enumerate(R64):
-    REG[r] = (r, 64, 0)
-for r32, r in zip(['eax', 'ecx', 'edx', 'ebx', 'esp', 'ebp', 'esi', 'edi'], R64): REG[r32] = (r, 32, 0)
-for r16, r in zip(['ax', 'cx', 'dx', 'bx', 'sp', 'bp', 'si', 'di'], R64): REG[r16] = (r, 16, 0)
-for r8, r in zip(['al', 'cl', 'dl', 'bl', 'spl', 'bpl', 'sil', 'dil'], R64): REG[r8] = (r, 8, 0)
-for r8, r in zip(['ah', 'ch', 'dh', 'bh'], R64[:4]): REG[r8] = (r, 8, 8)
-for i in range(8, 16):
-    REG['r%dd' % i] = ('r%d' % i, 32, 0); REG['r%dw' % i] = ('r%d' % i, 16, 0); REG['r%db' % i] = ('r%d' % i, 8, 0)
-SZ = {'BYTE': 8, 'WORD': 16, 'DWORD': 32, 'QWORD': 64, 'XMMWORD': 128, 'TBYTE': 80, 'YMMWORD': 256}
-U = {8: 'uint8_t', 16: 'uint16_t', 32: 'uint32_t', 64: 'uint64_t'}
-S = {8: 'int8_t', 16: 'int16_t', 32: 'int32_t', 64: 'int64_t'}
-MASK = {8: '0xffu', 16: '0xffffu', 32: '0xffffffffu', 64: '0xffffffffffffffffull'}
-CC = {'e': 'zf', 'z': 'zf', 'ne': '!zf', 'nz': '!zf', 'b': 'cf', 'c': 'cf', 'nae': 'cf', 'ae': '!cf', 'nb': '!cf', 'nc': '!cf',
-      'be': '(cf|zf)', 'na': '(cf|zf)', 'a': '!(cf|zf)', 'nbe': '!(cf|zf)', 'l': '(sf!=of)', 'nge': '(sf!=of)',
-      'ge': '(sf==of)', 'nl': '(sf==of)', 'le': '(zf|(sf!=of))', 'ng': '(zf|(sf!=of))', 'g': '(!zf&&sf==of)', 'nle': '(!zf&&sf==of)',
-      's': 'sf', 'ns': '!sf', 'p': 'pf', 'pe': 'pf', 'np': '!pf', 'po': '!pf', 'o': 'of', 'no': '!of'}
+from x64c_defs import R64, REG, SZ, U, S, MASK, CC
+import x64opt
 FL = ('zf', 'sf', 'cf', 'of', 'pf')
 VOLIN = ('rax', 'r10', 'r11')       # volatiles que alguna funcion lee al entrar
 CALLEE = ('rbx', 'rbp', 'rsi', 'rdi', 'r12', 'r13', 'r14', 'r15')
@@ -78,6 +62,9 @@ class Gen:
         self.stats = collections.Counter()
         self.unimpl = collections.Counter()
         self.repl = {}                # rva -> funcion nativa que sustituye a la traducida
+        self.memo = {}                # rva -> (explore..., liveness): no repetir analisis
+        self.und = 0                  # argumentos indefinidos en la instruccion actual (x64opt)
+        self.opt = None               # x64opt.Opt: firmas propias (G_<rva>); None = todo generico
         self.hooks = {}               # rva -> funcion nativa que envuelve a la traducida (F_<rva>_orig)
 
     # ------------------------------------------------------------------ operandos
@@ -260,6 +247,9 @@ class Gen:
         return any(b <= a < e for b, e in rng)
 
     def explore(self, f):
+        return self.memo[f][:5] if f in self.memo else self.explore_(f)
+
+    def explore_(self, f):
         """recorrido desde la entrada: instrucciones alcanzables, sucesores, tablas de switch"""
         rng = self.func_ranges(f)
         nextstart = None
@@ -424,7 +414,7 @@ class Gen:
     def translate(self, f):
         seen, jt, tails, missing, rng = self.explore(f)
         self.cur = f; self.rng = rng
-        live = self.liveness(seen, f)
+        live = self.memo[f][5] if f in self.memo else self.liveness(seen, f)
         labels = set()
         for a, ss in seen.items():
             op = self.ins[a][0]
@@ -443,14 +433,20 @@ class Gen:
                 body.append('goto L_%x;' % prev_fall); labels.add(prev_fall)
             body.append(('@L', a))
             op, x, t = self.ins[a]
+            self.und = self.opt.fn[f].und.get(a, 0) if self.opt else 0
             try:
-                c = self.instr(a, op, x, live.get(a, set()), jt)
+                if self.opt and a in self.opt.fn[f].skip:   # guardado del valor de entrada: nadie lo lee
+                    c = 'rsp-=8;' if op == 'push' else ';'; self.stats['guardados'] += 1
+                else: c = self.instr(a, op, x, live.get(a, set()), jt)
                 self.stats['ok'] += 1
             except Unimpl as e:
                 self.unimpl[op + ' ' + str(e)[:40]] += 1
                 self.stats['unimpl'] += 1
                 un += 1
                 c = 'TRAP(0x%x); /* %s %s */' % (a, op, x.replace('*/', ''))
+            if self.own(f) and self.opt.fn[f].xloc:
+                pre, post = self.opt.fn[f].xmv.get(a, (0, 0))
+                c = self.xmov(pre, 'X', 'V') + re.sub(r'\bX([0-5])\b', r'V\1', c) + self.xmov(post, 'V', 'X')
             body.append(c)
             if op == 'call': body.append('FVUELVE(0x%x);' % f)   # perfilador: al volver, la muestra es de esta funcion
             succ = seen[a]
@@ -465,15 +461,28 @@ class Gen:
         used = set(int(h, 16) for h in re.findall(r'goto L_([0-9a-f]+);', '\n'.join(b for b in body if isinstance(b, str))))
         for u in sorted(used - defined):
             body.append(('@L', u)); labels.add(u)
-            body.append(self.direct(u, tail=True) if u in self.funcs else 'TRAP(0x%x);' % u)
+            self.und = 0; body.append(self.direct(u, tail=True) if u in self.funcs else 'TRAP(0x%x);' % u)
         out = []
         nm = ('F_%x_orig' % f) if f in self.hooks else self.fname(f)
-        out.append('uint64_t %s(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t rsp) {' % nm)
+        if self.own(f):
+            loc = self.opt.fn[f].xloc
+            sg = self.opt.sig(f); have = [r for r, n in sg]
+            args = ','.join(r if n == 64 or r == 'rsp' else '(uint32_t)' + r for r, n in sg)
+            out.append('uint64_t %s(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t rsp) { return G_%x(%s); }' % (nm, f, args))
+            out.append('uint64_t G_%x(%s) {' % (f, ', '.join('uint64_t ' + r if n == 64 else 'uint32_t ' + (r if r == 'rsp' else r + '_') for r, n in sg) or 'void'))
+            for r, n in sg:
+                if n == 32 and r != 'rsp': out.append(' uint64_t %s=%s_;' % (r, r))
+            miss = [r for r in ('rcx', 'rdx', 'r8', 'r9') if r not in have]
+            if miss: out.append(' uint64_t %s;' % ', '.join(r + '=0' for r in miss))
+            if 'rsp' not in have: out.append(' uint32_t rsp=0;')
+        else:
+            out.append('uint64_t %s(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t rsp) {' % nm)
         vi = self.volin.get(f, set())
         out.append(' uint64_t rax=%s, r10=%s, r11=%s, rbx=0, rbp=0, rsi=0, rdi=0, r12=0, r13=0, r14=0, r15=0;'
                    % tuple('g_' + r if r in vi else '0' for r in VOLIN))
         out.append(' uint8_t zf=0, sf=0, cf=0, of=0, pf=0, df=0; xmm_t X6, X7, X8, X9, X10, X11, X12, X13, X14, X15;')
         out.append(' FENTER(0x%x);' % f)
+        if self.own(f) and loc: out.append(' xmm_t V0, V1, V2, V3, V4, V5; ' + self.xmov(self.opt.xin(f), 'V', 'X'))
         out.append(' (void)rax;(void)r10;(void)r11;(void)rbx;(void)rbp;(void)rsi;(void)rdi;(void)r12;(void)r13;(void)r14;(void)r15;(void)zf;(void)sf;(void)cf;(void)of;(void)pf;(void)df;')
         for b in body:
             if isinstance(b, tuple):
@@ -484,17 +493,47 @@ class Gen:
         return '\n'.join(out), un, len(seen)
 
     # ------------------------------------------------------------------ llamadas
-    def callexpr(self, target_expr, rsp_expr='rsp-8'):
-        return 'rax=CALLI(%s,rcx,rdx,r8,r9,%s,rax,r10,r11);' % (target_expr, rsp_expr)
+    def own(self, f):
+        """la funcion se traduce con firma propia G_<rva> (ni nativa ni con gancho)"""
+        return self.opt is not None and f in self.opt.fn and f not in self.repl and f not in self.hooks
+
+    def gproto(self, f):
+        return 'uint64_t G_%x(%s);' % (f, ','.join('uint%d_t' % n for r, n in self.opt.sig(f)) or 'void')
+
+    @staticmethod
+    def xmov(m, d, s):
+        """copia entre los xmm0-5 locales (V) y los del hilo (X), solo las partes de la mascara"""
+        c = ''
+        for i in range(6):
+            w = m >> x64opt.XB + 3 * i & 7
+            f = '.v' if w & 4 else '.q[0]' if w & 2 else '.d[0]'
+            if w: c += '%s%d%s=%s%d%s;' % (d, i, f, s, i, f)
+        return c
+
+    @staticmethod
+    def impname(nm):
+        return 'imp_' + re.sub(r'[^A-Za-z0-9_]', '_', nm.replace('.dll', '').replace('.DLL', '').replace('!', '_'))
+
+    def cargs(self, need):
+        """rcx..r9 de una llamada generica: 0 si el destino no lo lee o si aqui es basura (lo estropeo otra llamada)"""
+        if not self.opt: return 'rcx,rdx,r8,r9'
+        need &= ~self.und
+        return ','.join(r if need & x64opt.ALL(r) else '0' for r in x64opt.ARGS)
+
+    def calli(self, tgt, rsp, rax=False):
+        if not self.opt: return 'rax=CALLI(%s,rcx,rdx,r8,r9,%s,rax,r10,r11);' % (tgt, rsp)
+        return '%srax=CALLN(%s,%s,%s);' % ('g_rax=rax;' if rax else '', tgt, self.cargs(x64opt.GENERIC), rsp)
 
     def direct(self, tg, tail=False):
         rsp = 'rsp' if tail else 'rsp-8'
         if tg in self.funcs and (tg in self.ins or tg in self.repl):
             vi = self.volin.get(tg, set())
             pre = ''.join('g_%s=%s;' % (r, r) for r in VOLIN if r in vi)
-            c = '%srax=%s(rcx,rdx,r8,r9,%s);' % (pre, self.fname(tg), rsp)
+            if self.own(tg):
+                c = '%srax=G_%x(%s);' % (pre, tg, ','.join(rsp if r == 'rsp' else '0' if self.und & x64opt.ALL(r) else r if n == 64 else '(uint32_t)' + r for r, n in self.opt.sig(tg)))
+            else: c = '%srax=%s(%s,%s);' % (pre, self.fname(tg), self.cargs(self.opt.need(('dir', tg)) if self.opt else 0), rsp)
         else:
-            c = 'rax=CALLI((uint64_t)(IMG+0x%xu),rcx,rdx,r8,r9,%s,rax,r10,r11);' % (tg, rsp)
+            c = self.calli('(uint64_t)(IMG+0x%xu)' % tg, rsp)
             self.stats['call_unknown'] += 1
         if tail: c += 'return rax;'
         return c
@@ -505,12 +544,11 @@ class Gen:
             return self.direct(int(x, 16) - self.pe.base, tail)
         o = self.operand(x, a)
         if o.k == 'm' and getattr(o, 'ripv', None) in self.imports:
-            nm = self.imports[o.ripv].replace('.dll', '').replace('.DLL', '')
-            nm = re.sub(r'[^A-Za-z0-9_]', '_', nm.replace('!', '_'))
-            self.used_imports.add(nm)
-            c = 'rax=imp_%s(rcx,rdx,r8,r9,%s);' % (nm, rsp)
+            nm = self.impname(self.imports[o.ripv])
+            self.used_imports.add(nm[4:])
+            c = 'rax=%s(%s,%s);' % (nm, self.cargs(self.opt.need(('imp', nm)) if self.opt else 0), rsp)
         else:
-            c = 'rax=CALLI(%s,rcx,rdx,r8,r9,%s,rax,r10,r11);' % (self.ld(o, 64), rsp)
+            c = self.calli(self.ld(o, 64), rsp, rax=self.opt is not None and self.opt.pasa_rax(self.cur, a))
         if tail: c += 'return rax;'
         return c
 
@@ -856,19 +894,23 @@ class Gen:
         if o.k == 'r': return 'XQ(%s)' % self.ld(o, 64)
         raise Unimpl('xv')
 
+    def vv(self, o):
+        """los 128 bits como vector"""
+        return 'X%d.v' % o.r if o.k == 'x' else 'LV(%s)' % o.addr
+
     def sse(self, a, op, ops, O, live):
         if op.startswith('v') and op not in ('vzeroupper',):
             raise Unimpl('avx')
         if op in ('movaps', 'movups', 'movdqa', 'movdqu', 'movapd', 'movupd', 'lddqu', 'movntdq', 'movntps', 'movntdqa'):
             d, s = O(0), O(1)
-            if d.k == 'x': return 'X%d=%s;' % (d.r, self.xv(s))
-            return 'SX(%s,X%d);' % (d.addr, s.r)
+            if d.k == 'x': return 'X%d.v=%s;' % (d.r, self.vv(s))
+            return 'SV(%s,X%d.v);' % (d.addr, s.r)
         if op in ('movss', 'movsd'):
             n = 32 if op == 'movss' else 64
             d, s = O(0), O(1)
             f = 'd' if n == 32 else 'q'
             if d.k == 'x' and s.k == 'x': return 'X%d.%s[0]=X%d.%s[0];' % (d.r, f, s.r, f)
-            if d.k == 'x': return 'X%d=XZ%s(L%d(%s));' % (d.r, 'D' if n == 32 else 'Q', n, s.addr)
+            if d.k == 'x': return 'X%d.q[0]=L%d(%s);X%d.q[1]=0;' % (d.r, n, s.addr, d.r)
             return 'S%d(%s,X%d.%s[0]);' % (n, d.addr, s.r, f)
         if op in ('movd', 'movq'):
             d, s = O(0), O(1)
@@ -876,7 +918,7 @@ class Gen:
             if d.k == 'x' and s.k == 'x': return 'X%d.q[0]=X%d.q[0];X%d.q[1]=0;' % (d.r, s.r, d.r)
             if d.k == 'x':
                 if s.k == 'r': n = s.n
-                return 'X%d=XZ%s(%s);' % (d.r, 'D' if n == 32 else 'Q', self.ld(s, n))
+                return 'X%d.q[0]=%s;X%d.q[1]=0;' % (d.r, self.ld(s, n), d.r)
             if d.k == 'r': n = d.n
             return self.st(d, 'X%d.%s[0]' % (s.r, 'd' if n == 32 else 'q'), n)
         if op in ('movlpd', 'movlps', 'movhpd', 'movhps'):
@@ -920,7 +962,9 @@ class Gen:
             d, s = O(0), O(1)
             f = 'f' if op.endswith('ss') else 'fd'
             src = ('X%d.%s[0]' % (s.r, f)) if s.k == 'x' else ('LF(%s)' if f == 'f' else 'LD(%s)') % s.addr
-            return '{__typeof__(X%d.%s[0]) a=X%d.%s[0],b=%s;if(a!=a||b!=b){zf=pf=cf=1;}else{zf=a==b;cf=a<b;pf=0;}of=sf=0;}' % (d.r, f, d.r, f, src)
+            # con NaN (sin orden) zf=pf=cf=1: cada bandera sale de una sola comparacion
+            fl = {'zf': 'zf=!__builtin_islessgreater(a,b);', 'cf': 'cf=!(a>=b);', 'pf': 'pf=__builtin_isunordered(a,b);', 'of': 'of=0;', 'sf': 'sf=0;'}
+            return '{__typeof__(X%d.%s[0]) a=X%d.%s[0],b=%s;%s}' % (d.r, f, d.r, f, src, ''.join(fl[k] for k in FL if k in live))
         if op in ('cmpless', 'cmpltss', 'cmpeqss', 'cmpnltss', 'cmpnless', 'cmplesd', 'cmpltsd', 'cmpeqsd', 'cmpnltsd', 'cmpnlesd', 'cmpneqss', 'cmpneqsd', 'cmpunordss', 'cmpunordsd', 'cmpordsd', 'cmpordss'):
             d, s = O(0), O(1)
             sd = op.endswith('sd'); f = 'fd' if sd else 'f'; k = op[3:-2]
@@ -931,10 +975,10 @@ class Gen:
         if op in bit:
             d, s = O(0), O(1)
             if s.k == 'x' and d.r == s.r and bit[op] == '^': return 'X%d.q[0]=X%d.q[1]=0;' % (d.r, d.r)
-            return '{xmm_t b=%s;X%d.q[0]%s=b.q[0];X%d.q[1]%s=b.q[1];}' % (self.xv(s), d.r, bit[op], d.r, bit[op])
+            return 'X%d.v=X%d.v%s%s;' % (d.r, d.r, bit[op], self.vv(s))
         if op in ('andnps', 'andnpd', 'pandn'):
             d, s = O(0), O(1)
-            return '{xmm_t b=%s;X%d.q[0]=~X%d.q[0]&b.q[0];X%d.q[1]=~X%d.q[1]&b.q[1];}' % (self.xv(s), d.r, d.r, d.r, d.r)
+            return 'X%d.v=~X%d.v&%s;' % (d.r, d.r, self.vv(s))
         # empaquetadas: funciones de x64rt.h con el nombre de la instruccion
         packed = ('addps', 'subps', 'mulps', 'divps', 'minps', 'maxps', 'sqrtps', 'addpd', 'subpd', 'mulpd', 'divpd', 'minpd', 'maxpd',
                   'cvtps2pd', 'cvtpd2ps', 'cvtdq2ps', 'cvtdq2pd', 'cvttps2dq', 'cvtps2dq', 'cvttpd2dq', 'cvtpd2dq',
@@ -976,6 +1020,59 @@ class Gen:
         return None
 
 
+PAR = None
+
+
+def prepara(f):
+    g, op = PAR
+    try:
+        m = g.explore(f); live = g.liveness(m[0], f)
+        g.rng = m[4]; op.prepare(f, m[0], m[1], live)
+        return f, m + (live, op.usa[f]), op.fn.pop(f)
+    except Exception: return f, None, None
+
+
+def traduce(f):
+    g = PAR[0]
+    try: c, un, n = g.translate(f)
+    except Exception as e:
+        g.unimpl['FALLO ' + type(e).__name__ + ' ' + str(e)[:50]] += 1
+        c = 'uint64_t %s(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t rsp){TRAP(0x%x);return 0;}' % (g.fname(f), f)
+        if g.own(f): c += '\n' + g.gproto(f)[:-1] + '{TRAP(0x%x);return 0;}' % f
+        un, n = 1, 1
+    return f, c, un, n
+
+
+def lote(a):
+    fn, fs = a
+    g = PAR[0]
+    g.stats.clear(); g.unimpl.clear(); g.used_imports.clear()
+    return [fn(f) for f in fs], g.stats, g.unimpl, g.used_imports
+
+
+def par(fn, ctx, fs, g=None):
+    """aplica fn a fs en procesos hijos (fork) y suma los contadores en g; el orden no cambia el resultado"""
+    global PAR
+    import multiprocessing as mp
+    PAR = ctx; gc.collect(); gc.freeze(); out = []; keep = (collections.Counter(), collections.Counter(), set())
+    lotes = [(fn, fs[i:i + 100]) for i in range(0, len(fs), 100)]
+    with mp.get_context('fork').Pool(min(6, os.cpu_count() or 1)) as p:
+        for r, s, u, im in p.imap(lote, lotes):
+            out += r; keep[0].update(s); keep[1].update(u); keep[2].update(im)
+    if g is not None: g.stats.update(keep[0]); g.unimpl.update(keep[1]); g.used_imports |= keep[2]
+    return out
+
+
+def pointed(pe, ins, order):
+    """rvas de codigo de los que alguien toma la direccion (.reloc y lea): pueden llamarse por puntero"""
+    r = set()
+    for q in pe.relocs:
+        v = pe.u64(q) - pe.base if pe.off(q) is not None else None
+        if v is not None and pe.intext(v): r.add(v)
+    r.update(t for a in order for op, x, t in [ins[a]] if t is not None and op == 'lea' and pe.intext(t))
+    return r
+
+
 def main():
     exe, dis, ftsv, outd = sys.argv[1:5]
     sample = float(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] != '-' else None
@@ -999,13 +1096,30 @@ def main():
     flist = sorted(f for f in funcs if f in ins and pe.intext(f))
     if sample:
         flist = [f for f in flist if (f * 2654435761) % 1000 < sample * 1000]
-    # 1) volatiles de entrada
-    for f in flist:
-        try:
-            seen, jt, tails, missing, rng = g.explore(f)
-            g.volin[f] = g.volatile_in(seen, f)
-        except Exception as e:
-            g.volin[f] = set(VOLIN)
+    # 1) volatiles de entrada (con x64opt los calcula el analisis entre funciones)
+    generico = bool(os.environ.get('X64_GENERICO'))
+    if generico:
+        for f in flist:
+            try:
+                seen, jt, tails, missing, rng = g.explore(f)
+                g.volin[f] = g.volatile_in(seen, f)
+            except Exception as e:
+                g.volin[f] = set(VOLIN)
+    # 1b) firmas propias (x64opt.py); X64_GENERICO=1 lo desactiva
+    if not generico:
+        op = x64opt.Opt(g, flist)
+        op.pointed = pointed(pe, ins, order) | set(g.hooks) | {pe.entry}
+        op.guardas(); print('guardas', ['%x' % f for f in op.gfn], 'ranuras', ['%x' % q for q in op.slots])
+        for f, m, F in par(prepara, (g, op), flist):
+            if F is None: g.volin[f] = set(VOLIN)
+            else: g.memo[f] = m[:6]; op.fn[f] = F; op.usa[f] = m[6]
+        op.arity = x64opt.native_arity(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'runtime'))
+        t0 = time.time(); op.run(); g.opt = op; op.warm = None; print('analisis entre funciones %.0f s' % (time.time() - t0))
+        for f in op.fn: g.volin[f] = {r for r in VOLIN if op.inb.get(f, 0) & x64opt.ALL(r)}
+        h = collections.Counter(tuple(n for r, n in op.sig(f)) for f in op.fn)
+        w = collections.Counter(sum(n // 32 for r, n in op.sig(f)) for f in op.fn)
+        print('firmas: palabras de argumentos (antes 9)', sorted(w.items()), 'leen rax/r10/r11 al entrar', sum(1 for f in op.fn if g.volin[f]),
+              'guardados de entrada quitados', sum(len(F.skip) for F in op.fn.values()))
     # 2) traduccion
     chunk, size, part = [], 0, 0
     tot_un = tot_ins = 0
@@ -1017,15 +1131,11 @@ def main():
             fo.write('\n'.join(chunk))
         chunk, size = [], 0; part += 1
     done = []
+    res = {f: (c, un, n) for f, c, un, n in par(traduce, (g,), [f for f in flist if f not in g.repl], g)}
     for f in flist:
         if f in g.repl:
             done.append(f); continue
-        try:
-            c, un, n = g.translate(f)
-        except Exception as e:
-            g.unimpl['FALLO ' + type(e).__name__ + ' ' + str(e)[:50]] += 1
-            c = 'uint64_t %s(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t rsp){TRAP(0x%x);return 0;}' % (g.fname(f), f)
-            un, n = 1, 1
+        c, un, n = res[f]
         tot_un += un; tot_ins += n
         chunk.append(c); size += len(c); done.append(f)
         if size > (1 << 20): flush()
@@ -1035,6 +1145,7 @@ def main():
         for f in sorted(funcs):
             if f in ins and pe.intext(f):
                 fo.write('uint64_t %s(uint64_t,uint64_t,uint64_t,uint64_t,uint32_t);\n' % g.fname(f))
+                if g.own(f): fo.write(g.gproto(f) + '\n')
         for f in sorted(g.hooks):
             fo.write('uint64_t F_%x_orig(uint64_t,uint64_t,uint64_t,uint64_t,uint32_t);\n' % f)
         for nm in sorted(g.used_imports):

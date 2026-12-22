@@ -26,7 +26,24 @@ Lo que genera deriva del juego: **solo en `~/esa` (WSL)**, nunca en el repositor
 | AVX/FMA | Trampa; `cpuid` dice que no hay AVX/FMA ni SSE3+ | La CRT y SDL eligen las rutas SSE2 |
 | Excepciones C++ | No soportadas (`RaiseException` termina) | No se lanzan en el arranque ni en la intro ⚠️ |
 
+## Optimización entre funciones (`tools/x64opt.py`, H9, 22-12-2026)
+Análisis de todo el programa a la vez, antes de generar el C. `X64_GENERICO=1` lo desactiva (firmas de antes).
+| Qué | Cómo |
+|---|---|
+| Firma propia por función | `G_<rva>(…)` recibe solo los argumentos que la función lee, y en 32 bits si no usa la mitad alta. Antes, siempre 9 palabras; ahora 0–4 en ~13 000 de 16 900 funciones. `F_<rva>` queda como envoltorio genérico para llamadas indirectas, ganchos y capa nativa |
+| Vida por trozos | Cada registro general se sigue en 3 trozos (bits 0–7, 8–31, 32–63) y `xmm0-5` en otros 3 |
+| Guardados de entrada | Los `push`/`mov [rsp+..]` de registros conservados que aún tienen el valor de entrada no se escriben (39 647) |
+| `xmm0-5` en locales | `V0..V5`; se copian al estado por hilo solo donde otra función los lee |
+| Copias de 16 bytes | Miembro vectorial `vec_t` y `LV`/`SV`: NEON en la Vita |
+| Comparaciones de coma flotante | `comisd`/`ucomisd` calculan solo los flags que se leen |
+| Velocidad | Traducir tarda ~1 min (antes 7,5), en hasta 6 procesos |
+
+Dos trampas encontradas:
+- **`__guard_dispatch_icall`** (`jmp rax`) recibe el destino en `rax`, fuera del ABI. A veces se llama tras cargar su puntero en un registro: no basta con mirar los `call [rip+..]`. Lo resuelven `guardas()` y `pasa_rax()`.
+- **`movaps xmm6, xmm0`**: los `xmm6-15` no se siguen en este análisis, así que todo lo que se copia a ellos cuenta como leído. Si no, se pierde el valor devuelto.
+
 ## Verificación
+- **Comparación de dos traducciones en el PC** (`tools/comparar_pc.sh DIR_A DIR_B`): el arnés de 32 bits con reloj simulado (`ESA_DET=1`) es repetible, y la huella de todo lo que se dibuja (`ESA_HASH=N`) debe coincidir en cada muestra. Recorre las 254 salas en ~1 min; con `JUEGO=1` pulsa además el mando al azar. Encontró las dos trampas de arriba, que el banco de instrucciones no puede ver.
 - **Banco de instrucciones** (`tools/fuzz_x64.py`): cada forma de instrucción del juego (918 formas, hasta 25 ejemplos) se ejecuta en la CPU x86-64 real y en su traducción, con estados aleatorios y casos límite; se comparan registros, flags definidos, xmm y memoria. Resultado 17-12: **10 826 pruebas, 0 diferencias**.
 - **Modo híbrido** (`build_pc64.sh`, `ESA_NATIVE=all|rva,...`): el mismo proceso de 64 bits ejecuta cada función con el código original o con la traducción, sobre la misma memoria. Sirve de oráculo y para acotar fallos (así se encontró la carrera del estado volátil).
 - Resultado: el código traducido hace **las mismas llamadas de dibujo por frame** que el original durante los 30 primeros segundos.

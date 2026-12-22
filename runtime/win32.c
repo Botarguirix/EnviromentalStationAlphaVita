@@ -43,7 +43,19 @@ static uint64_t raw_us(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000ull + t.tv_nsec / 1000;
 #endif
 }
-uint64_t esa_ticks_us(void) { static uint64_t base; if (!base) base = raw_us() - 1; return raw_us() - base; }
+#ifndef __vita__
+/* ESA_DET=1 (arnes de PC): reloj simulado en el hilo principal, para que dos ejecuciones den los mismos frames
+   (comparar traducciones). Avanza 1 us por consulta, lo que pida Sleep y 16667 us por Present. */
+static __thread int det_hilo; static uint64_t det_us = 1;
+void esa_det_init(void) { det_hilo = getenv("ESA_DET") != NULL; }
+int esa_det_avanza(uint64_t us) { if (!det_hilo) return 0; det_us += us; return 1; }
+#endif
+uint64_t esa_ticks_us(void) {
+#ifndef __vita__
+    if (det_hilo) return ++det_us;
+#endif
+    static uint64_t base; if (!base) base = raw_us() - 1; return raw_us() - base;
+}
 
 volatile const char *g_last_imp;
 void esa_missing_import(const char *n) {
@@ -210,6 +222,9 @@ IMP(KERNEL32_GetTickCount) { UNUSED; return (uint32_t)(esa_ticks_us() / 1000); }
 IMP(KERNEL32_GetTickCount64) { UNUSED; return esa_ticks_us() / 1000; }
 IMP(KERNEL32_GetSystemTimeAsFileTime) {
     UNUSED; struct timespec t; clock_gettime(CLOCK_REALTIME, &t);
+#ifndef __vita__
+    if (det_hilo) { t.tv_sec = 1700000000 + det_us / 1000000; t.tv_nsec = det_us % 1000000 * 1000; }
+#endif
     S64((uint32_t)rcx, ((uint64_t)t.tv_sec + 11644473600ull) * 10000000ull + t.tv_nsec / 100); return 0;
 }
 IMP(KERNEL32_Sleep) {
@@ -217,6 +232,7 @@ IMP(KERNEL32_Sleep) {
 #ifdef __vita__
     if (rcx) sceKernelDelayThread((uint32_t)rcx * 1000); else sceKernelDelayThread(0);
 #else
+    if (esa_det_avanza((uint32_t)rcx * 1000ull)) return 0;
     if (rcx) usleep((uint32_t)rcx * 1000); else sched_yield();
 #endif
     return 0;

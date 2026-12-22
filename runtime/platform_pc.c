@@ -26,4 +26,6 @@ int plat_next_button_event(int *btn, int *down) {
     return 0;
 }
 int plat_quit_requested(void) { return 0; }
-void plat_sleep_ms(int ms) { usleep(ms * 1000); }
+int esa_det_avanza(uint64_t us);
+void plat_sleep_ms(int ms) { if (!esa_det_avanza(ms * 1000ull)) usleep(ms * 1000); }
+void overlay_toast(const char *id) { esa_log("[logros] aviso: %s\n", id); }   /* en la Vita, overlay.c */
