@@ -262,3 +262,17 @@ uint64_t HOOK_selec_todo(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, u
     }
     return rcx;
 }
+
+/* Limitador de frames de Chowdren (rva 0x51e40; rcx: +0 fps de la escena, +4 fps forzados, +16 plazo del frame siguiente).
+   Espera hasta el plazo y calcula el siguiente desde la hora REAL a la que desperto, asi que cada despertar tardio se acumula:
+   ~17,3 ms por frame (57,8 fps) con la CPU al 75 %. En la Vita el ritmo de 60 Hz ya lo marca la espera del vsync en Present:
+   con el plazo a 0 el original no duerme y hace el resto igual. Las escenas a menos de 60 fps conservan su limitador. */
+uint64_t F_51e40_orig(uint64_t, uint64_t, uint64_t, uint64_t, uint32_t);
+uint64_t HOOK_limitador(uint64_t rcx, uint64_t rdx, uint64_t r8, uint64_t r9, uint32_t sp) {
+#ifdef __vita__
+    int32_t fps = (int32_t)L32((uint32_t)rcx + 4); if (fps <= 0) fps = (int32_t)L32((uint32_t)rcx);
+    if (fps >= 60) S64((uint32_t)rcx + 16, 0);
+    static int visto = -1; if (fps != visto) { visto = fps; esa_log("[limitador] escena a %d fps: %s\n", fps, fps >= 60 ? "ritmo por vsync" : "limitador del juego"); }
+#endif
+    return F_51e40_orig(rcx, rdx, r8, r9, sp);
+}

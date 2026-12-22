@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sube a ux0:data/esa/Data/ los archivos de Data/ que falten o tengan otro tamaño (WSL). Reanudable.
-VA=~/wsl-agent-esa67.sh
+VA=${ESA_AGENTE:-~/wsl-agent-esa67.sh}   # ESA_AGENTE: lanzador del agente de otra consola
 G="/mnt/c/Program Files (x86)/Steam/steamapps/common/Environmental Station Alpha/Data"
 remoto=$($VA fs list ux0:data/esa/Data 2>/dev/null | python3 -c 'import json,sys
 d=json.loads(sys.stdin.read().split("\n",1)[0] if False else [l for l in sys.stdin.read().splitlines() if l.startswith("{")][0])
