@@ -12,7 +12,7 @@ construye a partir de **su copia legal** de *Environmental Station Alpha* (Steam
 | Linux o **WSL** (Ubuntu) con `binutils` (`objdump`), `python3`, `unzip` | Desensamblar y traducir |
 | **VitaSDK** en `~/vitasdk` (instalado con `vdpm`) más estas librerías: `vitaGL`, `vitashark`, `SceShaccCgExt`, `mathneon`, `taihen_stub` | Compilar para ARM y empaquetar el VPK |
 | Una **PS Vita con HENkaku / Ensō** (probado en un PCH-1000 con firmware 3.65) y `libshacccg.suprx` en `ur0:data/` | vitaGL compila shaders con él |
-| Opcional: PSVshell para subir los relojes a 500/222 MHz | Con 333 MHz algunas salas bajan de 60 fps ⚠️ más calor y desgaste |
+| Opcional: PSVshell para subir los relojes a 500/222 MHz | Con 333 MHz la sala 26-11 baja a ~46 fps ⚠️ más calor y desgaste |
 | Opcional: vita-agent o VitaShell/FTP | Copiar archivos e instalar |
 
 La versión del `.exe` con la que se ha probado tiene este SHA-256:
@@ -41,9 +41,13 @@ rendimiento (60 fps con la lógica a ~12 ms por frame) es muy dudoso. Medido el 
 **Forma rápida, un solo comando** (comprueba tu carpeta del juego y las herramientas, traduce, compila, empaqueta y te dice qué copiar):
 
 ```bash
-bash tools/construir.sh "/ruta/a/la/carpeta/del/juego"           # el 1.er build tarda ~15 min
+bash tools/construir.sh "/ruta/a/la/carpeta/del/juego"           # el 1.er build tarda de 15 min a más de 1 hora
 bash tools/construir.sh "/ruta/a/la/carpeta/del/juego" --solo-comprobar   # solo mira que todo esté en orden
+bash tools/construir.sh "/ruta/a/la/carpeta/del/juego" --imagenes "/tus/imagenes"   # LiveArea con tus imágenes
 ```
+
+`--imagenes` admite `icono`, `fondo`, `inicio` y `portada` (`.png` o `.jpg`, de cualquier tamaño; necesita Pillow: `sudo apt install python3-pil`).
+Las que falten salen del repositorio. El VPK queda en `build/personal/esa_personal.vpk`.
 
 Los mismos pasos, uno a uno:
 
